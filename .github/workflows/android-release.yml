@@ -1,22 +1,22 @@
-name: Build APK & Auto Release
+name: Auto Build APK & Changelog
 
 on:
   push:
-    tags:
-      - 'v*' # 推送 v 开头的 tag（如 v1.0.1）时自动触发
+    branches:
+      - main
 
 permissions:
-  contents: write # 允许自动创建 Release 并上传安装包
+  contents: write
 
 jobs:
-  build-and-release:
+  build-and-changelog:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # 拉取完整历史记录，便于生成两次 tag 之间的更新说明
+          fetch-depth: 2
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -40,28 +40,31 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
-      - name: Generate Release Notes from Git log
-        id: notes
+      - name: Generate Update Notes & Update CHANGELOG.md
         run: |
-          CURRENT_TAG="${GITHUB_REF#refs/tags/}"
-          PREV_TAG=$(git tag --sort=-creatordate | grep -v "^${CURRENT_TAG}$" | head -n 1 || true)
-          if [ -n "$PREV_TAG" ]; then
-            LOGS=$(git log "${PREV_TAG}..${CURRENT_TAG}" --no-merges --pretty=format:"- %s (%h)")
-          else
-            LOGS=$(git log -n 20 --no-merges --pretty=format:"- %s (%h)")
-          fi
-          {
-            echo "notes<<EOF"
-            echo "## 更新内容 ($CURRENT_TAG)"
-            echo "${LOGS:-无新增提交记录}"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          COMMIT_MSG=$(git log -1 --pretty=%B | sed '/^[[:space:]]*$/d')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          NOW_TIME=$(date -u +"%Y-%m-%d %H:%M UTC")
+          NOTE_BLOCK=$(printf "### %s (%s)\n%s\n" "$NOW_TIME" "$SHORT_SHA" "$COMMIT_MSG")
 
-      - name: Create GitHub Release & Upload APK
-        uses: softprops/action-gh-release@v2
+          echo "$NOTE_BLOCK" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ ! -f CHANGELOG.md ]; then
+            printf "# 更新记录\n\n" > CHANGELOG.md
+          fi
+          printf "%s\n\n" "$NOTE_BLOCK" | cat - CHANGELOG.md > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
+
+          if ! git diff --quiet CHANGELOG.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git commit -m "docs: 自动更新更新内容 ($SHORT_SHA) [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          body: ${{ steps.notes.outputs.notes }}
-          files: |
-            app/build/outputs/apk/debug/*.apk
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
