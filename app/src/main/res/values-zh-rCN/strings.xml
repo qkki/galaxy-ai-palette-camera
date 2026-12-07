@@ -1,0 +1,79 @@
+<resources>
+    <string name="app_name">影调相机</string>
+
+    <string name="style_panel_title">摄影风格</string>
+
+    <string name="filter_natural">自然原色</string>
+    <string name="filter_fuji_portrait">富士人像</string>
+    <string name="filter_leica_classic">莱卡经典</string>
+    <string name="filter_warm_bright">暖调提亮</string>
+    <string name="filter_cool_cinema">冷调电影</string>
+    <string name="filter_bw_classic">黑白经典</string>
+
+    <string name="category_natural">原色影调</string>
+    <string name="category_portrait">胶片人像</string>
+    <string name="category_classic">经典德味</string>
+    <string name="category_luminous">日系通透</string>
+    <string name="category_cinema">电影质感</string>
+    <string name="category_monochrome">黑白纪实</string>
+
+    <string name="label_color_axis">色彩</string>
+    <string name="label_tone_axis">色调</string>
+    <string name="label_intensity_axis">强度</string>
+    <string name="label_front_camera">前置 1x</string>
+
+    <string name="axis_cool">冷</string>
+    <string name="axis_warm">暖</string>
+    <string name="axis_bright">亮</string>
+    <string name="axis_contrast">暗</string>
+
+    <string name="action_reset">重置</string>
+    <string name="action_back_to_camera">返回相机</string>
+    <string name="action_delete_photo">删除照片</string>
+    <string name="action_open_system_gallery">在系统相册中打开</string>
+    <string name="action_grant_camera_permission">授予相机权限</string>
+    <string name="action_open_settings">打开系统设置</string>
+
+    <string name="badge_ae_af_lock">AE/AF 锁定</string>
+
+    <string name="toast_photo_saved">已保存到系统相册</string>
+    <string name="error_capture_failed">拍照失败，请重试</string>
+    <string name="error_save_failed">保存到相册失败</string>
+
+    <string name="permission_camera_title">需要相机权限</string>
+    <string name="permission_camera_rationale">影调相机仅申请相机权限用于实时取景与拍照，照片通过 Android 分区存储直接写入系统相册，无需额外存储权限。</string>
+
+    <string name="cd_tone_2d_pad">二维摄影风格调色控制板</string>
+    <string name="cd_flash_off">闪光灯关闭</string>
+    <string name="cd_flash_auto">闪光灯自动</string>
+    <string name="cd_flash_on">闪光灯开启</string>
+    <string name="cd_toggle_grid">切换九宫格参考线</string>
+    <string name="cd_toggle_ai_composition">切换 AI 构图辅助</string>
+    <string name="cd_switch_camera">切换前后摄像头</string>
+    <string name="cd_open_last_photo">查看本次拍摄照片</string>
+    <string name="cd_captured_photo_preview">拍摄结果预览</string>
+
+    <string name="comp_scene_general">主体</string>
+    <string name="comp_scene_portrait">人像</string>
+    <string name="comp_scene_pet">宠物</string>
+    <string name="comp_scene_architecture">建筑</string>
+
+    <string name="comp_hint_hold_steady">请握稳手机</string>
+    <string name="comp_hint_level_horizon">微调水平</string>
+    <string name="comp_hint_align_overhead">俯拍对准中心</string>
+    <string name="comp_hint_move_left">向左微调</string>
+    <string name="comp_hint_move_right">向右微调</string>
+    <string name="comp_hint_move_up">向上微调</string>
+    <string name="comp_hint_move_down">向下微调</string>
+    <string name="comp_hint_move_closer">靠近一点</string>
+    <string name="comp_hint_step_back">退后一点</string>
+    <string name="comp_hint_portrait_ready">人像模式 · 构图到位</string>
+    <string name="comp_hint_portrait_zooming">人像模式 · 自动变焦中</string>
+    <string name="comp_hint_pet_ready">萌宠构图到位</string>
+    <string name="comp_hint_arch_ready">建筑线条对齐</string>
+    <string name="comp_hint_good">构图到位</string>
+
+    <string name="cd_toggle_resolution">切换拍照分辨率</string>
+    <string name="resolution_badge_format">%1$dMP</string>
+    <string name="toast_resolution_switched">已切换出图规格：%1$dMP</string>
+</resources>

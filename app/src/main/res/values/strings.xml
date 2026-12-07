@@ -1,0 +1,79 @@
+<resources>
+    <string name="app_name">ToneCam</string>
+
+    <string name="style_panel_title">Photographic Style</string>
+
+    <string name="filter_natural">Natural</string>
+    <string name="filter_fuji_portrait">Fuji Portrait</string>
+    <string name="filter_leica_classic">Leica Classic</string>
+    <string name="filter_warm_bright">Warm Glow</string>
+    <string name="filter_cool_cinema">Cool Cinema</string>
+    <string name="filter_bw_classic">Classic B&amp;W</string>
+
+    <string name="category_natural">Natural Tone</string>
+    <string name="category_portrait">Portrait Film</string>
+    <string name="category_classic">Classic Leica</string>
+    <string name="category_luminous">Bright &amp; Airy</string>
+    <string name="category_cinema">Cinema Look</string>
+    <string name="category_monochrome">Monochrome</string>
+
+    <string name="label_color_axis">Color</string>
+    <string name="label_tone_axis">Tone</string>
+    <string name="label_intensity_axis">Intensity</string>
+    <string name="label_front_camera">Front 1x</string>
+
+    <string name="axis_cool">Cool</string>
+    <string name="axis_warm">Warm</string>
+    <string name="axis_bright">Bright</string>
+    <string name="axis_contrast">Contrast</string>
+
+    <string name="action_reset">Reset</string>
+    <string name="action_back_to_camera">Camera</string>
+    <string name="action_delete_photo">Delete photo</string>
+    <string name="action_open_system_gallery">Open in Gallery</string>
+    <string name="action_grant_camera_permission">Allow Camera Access</string>
+    <string name="action_open_settings">Open Settings</string>
+
+    <string name="badge_ae_af_lock">AE/AF Lock</string>
+
+    <string name="toast_photo_saved">Saved to system gallery</string>
+    <string name="error_capture_failed">Capture failed, please try again</string>
+    <string name="error_save_failed">Could not save photo to gallery</string>
+
+    <string name="permission_camera_title">Camera Access Needed</string>
+    <string name="permission_camera_rationale">ToneCam only requests camera permission to show the live viewfinder and capture photos. Photos are saved directly via Android MediaStore without storage permissions.</string>
+
+    <string name="cd_tone_2d_pad">2D photographic style control pad</string>
+    <string name="cd_flash_off">Flash off</string>
+    <string name="cd_flash_auto">Flash auto</string>
+    <string name="cd_flash_on">Flash on</string>
+    <string name="cd_toggle_grid">Toggle composition grid</string>
+    <string name="cd_toggle_ai_composition">Toggle AI composition assist</string>
+    <string name="cd_switch_camera">Switch front or rear camera</string>
+    <string name="cd_open_last_photo">View captured photos</string>
+    <string name="cd_captured_photo_preview">Captured photo preview</string>
+
+    <string name="comp_scene_general">Subject</string>
+    <string name="comp_scene_portrait">Portrait</string>
+    <string name="comp_scene_pet">Pet</string>
+    <string name="comp_scene_architecture">Architecture</string>
+
+    <string name="comp_hint_hold_steady">Hold steady</string>
+    <string name="comp_hint_level_horizon">Level horizon</string>
+    <string name="comp_hint_align_overhead">Align center</string>
+    <string name="comp_hint_move_left">Shift left</string>
+    <string name="comp_hint_move_right">Shift right</string>
+    <string name="comp_hint_move_up">Tilt up</string>
+    <string name="comp_hint_move_down">Tilt down</string>
+    <string name="comp_hint_move_closer">Move closer</string>
+    <string name="comp_hint_step_back">Step back</string>
+    <string name="comp_hint_portrait_ready">Portrait aligned</string>
+    <string name="comp_hint_portrait_zooming">Portrait · Auto framing</string>
+    <string name="comp_hint_pet_ready">Pet in frame</string>
+    <string name="comp_hint_arch_ready">Lines aligned</string>
+    <string name="comp_hint_good">Framing ready</string>
+
+    <string name="cd_toggle_resolution">Switch capture resolution</string>
+    <string name="resolution_badge_format">%1$dMP</string>
+    <string name="toast_resolution_switched">Resolution: %1$dMP</string>
+</resources>
