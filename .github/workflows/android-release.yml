@@ -1,4 +1,4 @@
-name: Auto Build APK & Changelog
+name: Auto Build APK & Release
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build-and-changelog:
+  build-and-release:
     runs-on: ubuntu-latest
 
     steps:
@@ -55,6 +55,7 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Generate Update Notes & Update CHANGELOG.md
+        id: notes
         run: |
           COMMIT_MSG=$(git log -1 --pretty=%B | sed '/^[[:space:]]*$/d')
           SHORT_SHA=$(git rev-parse --short HEAD)
@@ -62,6 +63,12 @@ jobs:
           NOTE_BLOCK=$(printf "### %s (%s)\n%s\n" "$NOW_TIME" "$SHORT_SHA" "$COMMIT_MSG")
 
           echo "$NOTE_BLOCK" >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "body<<EOF"
+            echo "$NOTE_BLOCK"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
           if [ ! -f CHANGELOG.md ]; then
             printf "# 更新记录\n\n" > CHANGELOG.md
@@ -76,9 +83,11 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          tag_name: build-${{ github.run_number }}
+          name: Build #${{ github.run_number }}
+          body: ${{ steps.notes.outputs.body }}
+          files: |
+            app/build/outputs/apk/debug/*.apk
