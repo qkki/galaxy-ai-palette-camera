@@ -13,7 +13,10 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-/** Lifecycle-gated orientation + shake sensor tracker (zero overhead when stopped). */
+/**
+ * 6-DoF Visual-Inertial IMU Pose & Shake tracker (Rotation Vector + Linear Acceleration + Gyroscope).
+ * Zero overhead when unregistered/disabled.
+ */
 class OrientationSensorTracker(context: Context, private val onTiltChanged: (SensorTiltState) -> Unit) : SensorEventListener {
 
   private val appContext = context.applicationContext
@@ -21,26 +24,33 @@ class OrientationSensorTracker(context: Context, private val onTiltChanged: (Sen
   private var registered = false
   private val rawR = FloatArray(9)
   private val outR = FloatArray(9)
+  private val orientationAngles = FloatArray(3)
   private var hasGyro = false
 
   private var gx = 0f; private var gy = 1f; private var gz = 0f; private var shake = 0f
   private var pGx = 0f; private var pGy = 1f; private var pGz = 0f
+  private var yawDeg = 0f
+  private var relX = 0f; private var relY = 0f; private var relZ = 0f
+  private var lastAccelNs = 0L
   private var lastLeveled = false; private var lastSteady = true; private var lastMode = LevelMode.HORIZONTAL
 
   fun start() {
     if (registered || sm == null) return
     val rot = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    val linAccel = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
     val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     hasGyro = gyro != null
-    (rot ?: accel)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
-    gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    (rot ?: accel)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+    gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+    linAccel?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     registered = true
   }
 
   fun stop() {
     if (!registered) return
     sm?.unregisterListener(this); registered = false; shake = 0f
+    relX = 0f; relY = 0f; relZ = 0f; lastAccelNs = 0L
     lastLeveled = false; lastSteady = true; lastMode = LevelMode.HORIZONTAL
   }
 
@@ -49,7 +59,20 @@ class OrientationSensorTracker(context: Context, private val onTiltChanged: (Sen
       Sensor.TYPE_ROTATION_VECTOR -> {
         SensorManager.getRotationMatrixFromVector(rawR, event.values)
         remap(rawR, outR)
-        smoothGravity(outR[6], outR[7], outR[8]); emit()
+        SensorManager.getOrientation(outR, orientationAngles)
+        yawDeg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
+        smoothGravity(outR[6], outR[7], outR[8])
+        emit()
+      }
+      Sensor.TYPE_LINEAR_ACCELERATION -> {
+        if (lastAccelNs != 0L) {
+          val dt = ((event.timestamp - lastAccelNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+          // Damped spring displacement estimator so phone motion guides AR reticle cleanly with zero drift
+          relX = (relX * 0.90f + event.values[0] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
+          relY = (relY * 0.90f + event.values[1] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
+          relZ = (relZ * 0.90f + event.values[2] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
+        }
+        lastAccelNs = event.timestamp
       }
       Sensor.TYPE_ACCELEROMETER -> {
         val norm = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2]).coerceAtLeast(0.001f)
@@ -87,7 +110,22 @@ class OrientationSensorTracker(context: Context, private val onTiltChanged: (Sen
     lastLeveled = leveled
     val steady = if (lastSteady) shake < 0.58f else shake < 0.30f
     lastSteady = steady
-    onTiltChanged(SensorTiltState(roll, pitch, gx.coerceIn(-1f, 1f), gy.coerceIn(-1f, 1f), shake, mode, leveled, steady))
+    onTiltChanged(
+      SensorTiltState(
+        rollDegrees = roll,
+        pitchFromVerticalDegrees = pitch,
+        yawDegrees = yawDeg,
+        overheadOffsetX = gx.coerceIn(-1f, 1f),
+        overheadOffsetY = gy.coerceIn(-1f, 1f),
+        relShiftX = relX,
+        relShiftY = relY,
+        relShiftZ = relZ,
+        shakeScore = shake,
+        mode = mode,
+        isLeveled = leveled,
+        isSteady = steady,
+      )
+    )
   }
 
   private fun remap(inR: FloatArray, out: FloatArray) {

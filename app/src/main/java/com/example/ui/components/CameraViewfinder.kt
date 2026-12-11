@@ -25,9 +25,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -209,16 +213,25 @@ fun CameraViewfinder(
     }, ContextCompat.getMainExecutor(context))
   }
 
-  Box(modifier = modifier.fillMaxSize().background(Color.Black).testTag("camera_viewfinder")) {
-    AndroidView(
-      factory = { ctx ->
-        PreviewView(ctx).apply {
-          implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-          scaleType = PreviewView.ScaleType.FILL_CENTER
-          previewViewRef = this
-        }
-      },
-      modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+  BoxWithConstraints(
+    modifier = modifier.fillMaxSize().background(Color.Black).testTag("camera_viewfinder"),
+    contentAlignment = Alignment.Center,
+  ) {
+    val frameAspect = if (maxWidth <= maxHeight) 3f / 4f else 4f / 3f
+    val fitByWidth = (maxWidth / frameAspect) <= maxHeight
+    val frameMod = if (fitByWidth) Modifier.fillMaxWidth().aspectRatio(frameAspect)
+    else Modifier.fillMaxHeight().aspectRatio(frameAspect)
+
+    Box(modifier = frameMod.clip(RoundedCornerShape(4.dp))) {
+      AndroidView(
+        factory = { ctx ->
+          PreviewView(ctx).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            previewViewRef = this
+          }
+        },
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) {
         val touchSlop = viewConfiguration.touchSlop.coerceAtLeast(18f)
         val longPressTimeout = viewConfiguration.longPressTimeoutMillis.coerceIn(320L, 480L)
         awaitEachGesture {
@@ -375,6 +388,7 @@ fun CameraViewfinder(
 
     AnimatedVisibility(visible = shutterFlash, enter = fadeIn(tween(35)), exit = fadeOut(tween(120))) {
       Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.45f)))
+    }
     }
   }
 }

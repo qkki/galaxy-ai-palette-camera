@@ -13,29 +13,37 @@ private val Context.compositionPrefsDataStore by preferencesDataStore(name = "ai
 object CompositionPreferences {
   private val KEY_AI_COMPOSITION_ENABLED = booleanPreferencesKey("ai_composition_enabled")
   private val KEY_AI_VOICE_ENABLED = booleanPreferencesKey("ai_voice_coach_enabled")
+  private val KEY_AUTO_LENS_ENABLED = booleanPreferencesKey("ai_auto_lens_enabled")
+  private val KEY_AUTO_BEST_TAKE_ENABLED = booleanPreferencesKey("ai_auto_best_take_enabled")
   private val KEY_SELECTED_SCHEME = stringPreferencesKey("ai_composition_scheme")
 
   /** Defaults strictly to OFF (false) for zero startup overhead. */
   fun isEnabledFlow(context: Context): Flow<Boolean> =
-    context.applicationContext.compositionPrefsDataStore.data.map { prefs ->
-      prefs[KEY_AI_COMPOSITION_ENABLED] ?: false
-    }
+    context.applicationContext.compositionPrefsDataStore.data.map { it[KEY_AI_COMPOSITION_ENABLED] ?: false }
 
   suspend fun setEnabled(context: Context, enabled: Boolean) {
-    context.applicationContext.compositionPrefsDataStore.edit { prefs ->
-      prefs[KEY_AI_COMPOSITION_ENABLED] = enabled
-    }
+    context.applicationContext.compositionPrefsDataStore.edit { it[KEY_AI_COMPOSITION_ENABLED] = enabled }
   }
 
   fun isVoiceEnabledFlow(context: Context): Flow<Boolean> =
-    context.applicationContext.compositionPrefsDataStore.data.map { prefs ->
-      prefs[KEY_AI_VOICE_ENABLED] ?: false
-    }
+    context.applicationContext.compositionPrefsDataStore.data.map { it[KEY_AI_VOICE_ENABLED] ?: false }
 
   suspend fun setVoiceEnabled(context: Context, enabled: Boolean) {
-    context.applicationContext.compositionPrefsDataStore.edit { prefs ->
-      prefs[KEY_AI_VOICE_ENABLED] = enabled
-    }
+    context.applicationContext.compositionPrefsDataStore.edit { it[KEY_AI_VOICE_ENABLED] = enabled }
+  }
+
+  fun isAutoLensEnabledFlow(context: Context): Flow<Boolean> =
+    context.applicationContext.compositionPrefsDataStore.data.map { it[KEY_AUTO_LENS_ENABLED] ?: true }
+
+  suspend fun setAutoLensEnabled(context: Context, enabled: Boolean) {
+    context.applicationContext.compositionPrefsDataStore.edit { it[KEY_AUTO_LENS_ENABLED] = enabled }
+  }
+
+  fun isAutoBestTakeEnabledFlow(context: Context): Flow<Boolean> =
+    context.applicationContext.compositionPrefsDataStore.data.map { it[KEY_AUTO_BEST_TAKE_ENABLED] ?: false }
+
+  suspend fun setAutoBestTakeEnabled(context: Context, enabled: Boolean) {
+    context.applicationContext.compositionPrefsDataStore.edit { it[KEY_AUTO_BEST_TAKE_ENABLED] = enabled }
   }
 
   fun selectedSchemeFlow(context: Context): Flow<CompositionScheme> =
@@ -45,8 +53,6 @@ object CompositionPreferences {
     }
 
   suspend fun setSelectedScheme(context: Context, scheme: CompositionScheme) {
-    context.applicationContext.compositionPrefsDataStore.edit { prefs ->
-      prefs[KEY_SELECTED_SCHEME] = scheme.name
-    }
+    context.applicationContext.compositionPrefsDataStore.edit { it[KEY_SELECTED_SCHEME] = scheme.name }
   }
 }

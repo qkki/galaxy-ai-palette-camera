@@ -51,15 +51,19 @@ object PhotoProcessor {
     isFrontCamera: Boolean,
     params: ToneStyleParams,
     liveCompositionScore: Int? = null,
+    rollCorrectionDeg: Float = 0f,
+    subjectCenterNormalized: Pair<Float, Float>? = null,
+    targetPointNormalized: Pair<Float, Float>? = null,
   ): SavedPhotoItem? =
     withContext(Dispatchers.IO) {
       val appCtx = context.applicationContext
       val noOp =
         params.normalizedIntensity <= 0.001f ||
           (params.preset == FilterPreset.NATURAL && abs(params.colorShift) < 0.015f && abs(params.toneShift) < 0.015f)
+      val needsAutoCrop = abs(rollCorrectionDeg) >= 0.7f || (subjectCenterNormalized != null && targetPointNormalized != null)
 
-      // Ultra-fast zero-copy path for neutral upright JPEGs (skips full 24MP/50MP decode & re-encode)
-      if (noOp && rotationDegrees == 0 && !isFrontCamera) {
+      // Ultra-fast zero-copy path for neutral upright JPEGs when no horizon leveling / crop is needed
+      if (noOp && rotationDegrees == 0 && !isFrontCamera && !needsAutoCrop) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, bounds)
         val w = bounds.outWidth.coerceAtLeast(1)
@@ -76,8 +80,15 @@ object PhotoProcessor {
       }
 
       val oriented = decodeOriented(jpegBytes, rotationDegrees, isFrontCamera, maxEdge = 8400)
-      val graded = if (noOp) oriented else renderStyledBitmapOffscreen(oriented, params)
-      if (graded !== oriented && !oriented.isRecycled) oriented.recycle()
+      val cropped = if (needsAutoCrop) {
+        HighResSaliencyCrop.applyHorizonAndGoldenCrop(oriented, rollCorrectionDeg, subjectCenterNormalized, targetPointNormalized)
+      } else {
+        HighResSaliencyCrop.enforceThreeFourRatio(oriented)
+      }
+      if (cropped !== oriented && !oriented.isRecycled) oriented.recycle()
+
+      val graded = if (noOp) cropped else renderStyledBitmapOffscreen(cropped, params)
+      if (graded !== cropped && !cropped.isRecycled) cropped.recycle()
 
       val outW = graded.width
       val outH = graded.height

@@ -41,6 +41,8 @@ googleid = "1.1.1"
 mlkitFaceDetection = "16.1.7"
 mlkitObjectDetection = "17.0.2"
 mlkitImageLabeling = "17.0.9"
+mlkitPoseDetection = "18.0.0-beta5"
+mlkitGenaiPrompt = "1.0.0-beta2"
 
 
 [libraries]
@@ -93,6 +95,8 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 mlkit-face-detection = { group = "com.google.mlkit", name = "face-detection", version.ref = "mlkitFaceDetection" }
 mlkit-obj-detection = { group = "com.google.mlkit", name = "object-detection", version.ref = "mlkitObjectDetection" }
 mlkit-image-labeling = { group = "com.google.mlkit", name = "image-labeling", version.ref = "mlkitImageLabeling" }
+mlkit-pose-detection = { group = "com.google.mlkit", name = "pose-detection", version.ref = "mlkitPoseDetection" }
+mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
 
 
 [plugins]

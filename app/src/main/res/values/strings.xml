@@ -83,20 +83,39 @@
     <string name="comp_scheme_env_wide">Env Wide</string>
     <string name="comp_scheme_center">Center</string>
 
-    <string name="comp_pose_title">Pose</string>
-    <string name="comp_pose_none">None</string>
-    <string name="comp_pose_solo_stand">Standing</string>
-    <string name="comp_pose_half_body">Portrait</string>
-    <string name="comp_pose_walk">Candid Walk</string>
-    <string name="comp_pose_couple">Couple</string>
-    <string name="comp_pose_duo">Besties Duo</string>
-    <string name="comp_pose_flip">Flip</string>
-
     <string name="cd_toggle_voice_coach">Toggle real-time voice guidance</string>
-    <string name="cd_toggle_pose_guide">Toggle translucent pose template</string>
     <string name="comp_voice_on">Voice Coach On</string>
     <string name="comp_voice_off">Voice Muted</string>
     <string name="comp_score_format">Score %1$d</string>
+
+    <string name="ratio_badge_3_4">3:4</string>
+    <string name="ar_auto_lens">Auto Lens</string>
+    <string name="ar_best_take">Auto Take</string>
+    <string name="ar_voice_chip">Voice</string>
+
+    <string name="sem_diag_clear">Balanced Frame</string>
+    <string name="sem_diag_head_pole">Head Clutter · Step Side</string>
+    <string name="sem_diag_crowded_bg">Busy Bg · 3x Tele Clear</string>
+    <string name="sem_diag_backlit">Backlit · Adjust Angle</string>
+    <string name="sem_diag_edge_stretch">Wide Edge · Zoom 3x</string>
+    <string name="sem_diag_scenic_wide">Open Vista · Low Wide</string>
+    <string name="sem_diag_tabletop">Still Life · Close Crop</string>
+    <string name="sem_vlm_tag">Nano VLM</string>
+
+    <string name="dir_chin_right">Turn chin 10° right, look left of lens</string>
+    <string name="dir_chin_left">Turn chin 10° left, relax shoulders</string>
+    <string name="dir_smile_natural">Relax smile · capturing natural peak</string>
+    <string name="dir_tilt_soften">Tilt head gently to avoid stiffness</string>
+    <string name="dir_best_take_locked">Target locked · Best Take!</string>
+
+    <string name="comp_hint_ar_align">Move phone to center the target ring</string>
+    <string name="comp_hint_ar_locked">Locked on target · Hold steady</string>
+    <string name="comp_hint_lower_angle">Lower camera ~20cm for clean angle</string>
+    <string name="comp_hint_raise_angle">Raise camera slightly</string>
+    <string name="comp_hint_clear_left">Step half-step left to avoid bg clutter</string>
+    <string name="comp_hint_clear_right">Step half-step right to avoid bg clutter</string>
+    <string name="comp_hint_tele_switch">Switching 3x tele to clean background</string>
+    <string name="voice_ar_locked">Target locked, hold steady</string>
 
     <string name="voice_hold_steady">Hold the phone steady</string>
     <string name="voice_level_horizon">Level the horizon slightly</string>

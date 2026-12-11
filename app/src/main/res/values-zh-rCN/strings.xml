@@ -83,20 +83,39 @@
     <string name="comp_scheme_env_wide">环境留白</string>
     <string name="comp_scheme_center">居中对称</string>
 
-    <string name="comp_pose_title">姿势模板</string>
-    <string name="comp_pose_none">关闭</string>
-    <string name="comp_pose_solo_stand">单人站姿</string>
-    <string name="comp_pose_half_body">半身人像</string>
-    <string name="comp_pose_walk">漫步抓拍</string>
-    <string name="comp_pose_couple">情侣合影</string>
-    <string name="comp_pose_duo">闺蜜双人</string>
-    <string name="comp_pose_flip">镜像翻转</string>
-
     <string name="cd_toggle_voice_coach">切换实时语音助手</string>
-    <string name="cd_toggle_pose_guide">切换半透明姿势模板</string>
     <string name="comp_voice_on">语音助手已开启</string>
     <string name="comp_voice_off">语音助手已静音</string>
     <string name="comp_score_format">美学 %1$d</string>
+
+    <string name="ratio_badge_3_4">3:4</string>
+    <string name="ar_auto_lens">自动切焦</string>
+    <string name="ar_best_take">自然抓拍</string>
+    <string name="ar_voice_chip">语音</string>
+
+    <string name="sem_diag_clear">环境通透</string>
+    <string name="sem_diag_head_pole">头顶干扰 · 侧移避让</string>
+    <string name="sem_diag_crowded_bg">背景杂乱 · 推荐 3x</string>
+    <string name="sem_diag_backlit">逆光人脸偏暗</string>
+    <string name="sem_diag_edge_stretch">边缘畸变 · 切长焦</string>
+    <string name="sem_diag_scenic_wide">开阔视野 · 低机位留白</string>
+    <string name="sem_diag_tabletop">静物桌面 · 长焦特写</string>
+    <string name="sem_vlm_tag">端侧 VLM</string>
+
+    <string name="dir_chin_right">下巴往右转 10°，视线看向镜头左侧</string>
+    <string name="dir_chin_left">下巴往左转 10°，双肩放松</string>
+    <string name="dir_smile_natural">表情放松微笑，自然瞬间将自动抓拍</string>
+    <string name="dir_tilt_soften">头部轻微歪一点，姿态更松弛</string>
+    <string name="dir_best_take_locked">神态与机位锁定 · 自动抓拍!</string>
+
+    <string name="comp_hint_ar_align">移动手机将中心点套入目标圆环</string>
+    <string name="comp_hint_ar_locked">已对准黄金机位</string>
+    <string name="comp_hint_lower_angle">机位降低约 20cm 仰拍</string>
+    <string name="comp_hint_raise_angle">稍微抬高手机机位</string>
+    <string name="comp_hint_clear_left">向左走半步避开背后杂物</string>
+    <string name="comp_hint_clear_right">向右走半步避开背后杂物</string>
+    <string name="comp_hint_tele_switch">正在切换 3x 长焦虚化杂乱背景</string>
+    <string name="voice_ar_locked">黄金机位已锁定</string>
 
     <string name="voice_hold_steady">请握稳手机</string>
     <string name="voice_level_horizon">稍微摆正水平</string>

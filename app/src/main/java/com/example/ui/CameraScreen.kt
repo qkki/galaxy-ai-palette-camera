@@ -150,7 +150,9 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
       FullScreenCameraWorkspace(
         uiState = uiState,
         viewModel = viewModel,
-        onCaptured = { b, r, f, p, score -> viewModel.onCapturedAutoSave(context, b, r, f, p, score) },
+        onCaptured = { b, r, f, p, score, rollDeg, subjCtr, tgtPt ->
+          viewModel.onCapturedAutoSave(context, b, r, f, p, score, rollDeg, subjCtr, tgtPt)
+        },
         onOpenAlbum = { viewModel.openAlbum(context) { openSystemGallery(context, null) } },
       )
     }
@@ -189,21 +191,22 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
 private fun FullScreenCameraWorkspace(
   uiState: CameraUiState,
   viewModel: CameraViewModel,
-  onCaptured: (ByteArray, Int, Boolean, ToneStyleParams, Int?) -> Unit,
+  onCaptured: (ByteArray, Int, Boolean, ToneStyleParams, Int?, Float, Pair<Float, Float>?, Pair<Float, Float>?) -> Unit,
   onOpenAlbum: () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
+  var captureTrigger by remember { mutableIntStateOf(0) }
+  var toolbarSwipeAcc by remember { mutableFloatStateOf(0f) }
+
   val compHandles = rememberCompositionAssistSession(
     isBackCamera = uiState.isBackCamera,
     currentZoomRatio = uiState.currentZoomRatio,
     maxZoomRatio = uiState.maxZoomRatio,
     onAutoPortraitZoom = viewModel::applyAutoPortraitZoom,
+    onBestTakeAutoCapture = { if (!uiState.isCapturing) captureTrigger++ },
   )
   val compController = compHandles.controller
   val compState = compController.uiState
-
-  var captureTrigger by remember { mutableIntStateOf(0) }
-  var toolbarSwipeAcc by remember { mutableFloatStateOf(0f) }
 
   Box(modifier = Modifier.fillMaxSize()) {
     CameraViewfinder(
@@ -226,7 +229,10 @@ private fun FullScreenCameraWorkspace(
       onCaptureStarted = { viewModel.setCapturing(true) },
       onCapturedBytes = { b, r, f, p ->
         val scoreSnap = if (compState.isEnabled) compState.aestheticScore else null
-        onCaptured(b, r, f, p, scoreSnap)
+        val rollSnap = if (compState.isEnabled) compState.tilt.rollDegrees else 0f
+        val subjCenter = if (compState.isEnabled) compState.primarySubject?.box?.let { it.centerX to it.centerY } else null
+        val tgtPt = if (compState.isEnabled) compState.targetPoint else null
+        onCaptured(b, r, f, p, scoreSnap, rollSnap, subjCenter, tgtPt)
       },
       onCaptureError = viewModel::onCaptureFailed,
       modifier = Modifier.fillMaxSize(),
@@ -270,6 +276,9 @@ private fun FullScreenCameraWorkspace(
         Box(modifier = Modifier.clip(CircleShape).background(Color(0x6608090C)).border(0.5.dp, CameraGlassBorder, CircleShape).padding(horizontal = 12.dp, vertical = 3.dp).testTag("style_category_badge")) {
           Text(stringResource(uiState.styleParams.preset.categoryRes), style = MaterialTheme.typography.labelMedium, color = CameraTextPrimary.copy(alpha = 0.9f))
         }
+        Box(modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp).testTag("aspect_ratio_badge")) {
+          Text(stringResource(R.string.ratio_badge_3_4), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = CameraTextPrimary)
+        }
         val mpLabel = stringResource(R.string.resolution_badge_format, uiState.activeMegapixels)
         Box(
           modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C))
@@ -311,9 +320,8 @@ private fun FullScreenCameraWorkspace(
           CompositionControlStrip(
             state = compState,
             onSelectScheme = { scheme -> compController.notifyManualZoom(); compHandles.selectScheme(scheme) },
-            onTogglePoseSelector = compController::togglePoseSelector,
-            onSelectPose = compController::selectPose,
-            onTogglePoseMirror = compController::togglePoseMirror,
+            onToggleAutoLens = { compHandles.setAutoLensEnabled(!compState.autoLensEnabled) },
+            onToggleBestTake = { compHandles.setAutoBestTakeEnabled(!compState.autoBestTakeEnabled) },
             onToggleVoice = { compHandles.setVoiceEnabled(!compState.isVoiceEnabled) },
             modifier = Modifier.padding(bottom = 8.dp),
           )

@@ -11,7 +11,7 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.tonecam.s25ulx"
-    minSdk = 24
+    minSdk = 26
     targetSdk = 36
     versionCode = 9
     versionName = "9.0"
@@ -96,6 +96,8 @@ dependencies {
   implementation(libs.mlkit.face.detection)
   implementation(libs.mlkit.obj.detection)
   implementation(libs.mlkit.image.labeling)
+  implementation(libs.mlkit.pose.detection)
+  implementation(libs.mlkit.genai.prompt)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)

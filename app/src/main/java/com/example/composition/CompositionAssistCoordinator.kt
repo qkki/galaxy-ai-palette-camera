@@ -21,13 +21,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 
 /**
- * Decoupled AI Composition, Multi-Scheme Preview, Pose Overlay, Voice Coach & Portrait Auto-Zoom coordinator.
- * Zero sensor/analyzer/TTS/UI overhead when disabled or paused.
+ * Decoupled 6-DoF AR Reticle, Semantic Scene Brain, Auto-Lens, Voice Coach & Best Take coordinator.
+ * Zero sensor/analyzer/VLM/TTS/UI overhead when disabled or paused.
  */
 class CompositionAssistController(
   appContext: Context,
   private val onLevelAchievedHaptic: () -> Unit,
   private val onAutoPortraitZoom: (Float) -> Unit,
+  private val onBestTakeAutoCapture: () -> Unit,
 ) {
   private var isEnabled = false
   private var isBackCamera = true
@@ -35,21 +36,26 @@ class CompositionAssistController(
   private var maxZoom = 10.0f
 
   private var selectedScheme = CompositionScheme.AUTO_SMART
-  private var activePose = PoseTemplate.NONE
-  private var isPoseMirrored = false
-  private var isPoseSelectorOpen = false
+  private var autoLensEnabled = true
+  private var autoBestTakeEnabled = false
   private var isVoiceEnabled = false
 
   private var latestTilt = SensorTiltState()
   private var latestSubject: DetectedSubject? = null
-  private var latestLighting = LightingStats()
-  private var wasLeveled = false
+  private var latestClutter = DepthClutterMap()
+  private var latestLabels: Set<String> = emptySet()
+  private var latestDirective = SemanticDirective()
+
+  private var wasLocked = false
   private var lastHapticMs = 0L
   private var manualZoomCooldownUntilMs = 0L
   private var lastAutoZoomMs = 0L
-  private var portraitConsecutiveFrames = 0
+  private var portraitOrSemanticHits = 0
+  private var bestTakeHoldStartMs = 0L
+  private var lastAutoCaptureMs = 0L
 
   private val voiceCoach = VoiceCompositionCoach(appContext)
+  private val semanticBrain = SemanticSceneBrain()
 
   var uiState by mutableStateOf(CompositionUiState(isEnabled = false))
     private set
@@ -58,12 +64,6 @@ class CompositionAssistController(
     OrientationSensorTracker(appContext) { tilt ->
       if (!isEnabled) return@OrientationSensorTracker
       latestTilt = tilt
-      val now = SystemClock.elapsedRealtime()
-      if (tilt.isLeveled && !wasLeveled && now - lastHapticMs > 650L) {
-        lastHapticMs = now
-        onLevelAchievedHaptic()
-      }
-      wasLeveled = tilt.isLeveled
       recompute()
     }
 
@@ -77,13 +77,14 @@ class CompositionAssistController(
 
   fun notifyManualZoom() {
     manualZoomCooldownUntilMs = SystemClock.elapsedRealtime() + 6000L
-    portraitConsecutiveFrames = 0
+    portraitOrSemanticHits = 0
   }
 
   fun setEnabled(enabled: Boolean) {
     if (isEnabled == enabled) return
     isEnabled = enabled
     if (enabled) {
+      semanticBrain.warmup()
       sensorTracker.start()
       voiceCoach.setActive(isVoiceEnabled)
       recompute()
@@ -91,9 +92,9 @@ class CompositionAssistController(
       sensorTracker.stop()
       voiceCoach.setActive(false)
       analyzer?.close(); analyzer = null
-      latestTilt = SensorTiltState(); latestSubject = null; latestLighting = LightingStats()
-      wasLeveled = false; portraitConsecutiveFrames = 0
-      isPoseSelectorOpen = false
+      latestTilt = SensorTiltState(); latestSubject = null; latestClutter = DepthClutterMap()
+      latestLabels = emptySet(); latestDirective = SemanticDirective()
+      wasLocked = false; portraitOrSemanticHits = 0; bestTakeHoldStartMs = 0L
       uiState = CompositionUiState(isEnabled = false)
     }
   }
@@ -105,32 +106,26 @@ class CompositionAssistController(
     if (isEnabled) recompute()
   }
 
+  fun setAutoLensEnabled(enabled: Boolean) {
+    autoLensEnabled = enabled
+    if (isEnabled) recompute()
+  }
+
+  fun setAutoBestTakeEnabled(enabled: Boolean) {
+    autoBestTakeEnabled = enabled
+    bestTakeHoldStartMs = 0L
+    if (isEnabled) recompute()
+  }
+
   fun selectScheme(scheme: CompositionScheme) {
     selectedScheme = scheme
     if (isEnabled) {
       recompute()
       val recZoom = uiState.activePlan?.recommendedZoom
-      if (recZoom != null && isBackCamera && scheme != CompositionScheme.AUTO_SMART) {
-        onAutoPortraitZoom(recZoom.coerceIn(1.0f, maxZoom))
+      if (recZoom != null && isBackCamera && scheme != CompositionScheme.AUTO_SMART && autoLensEnabled) {
+        onAutoPortraitZoom(recZoom.coerceIn(0.6f, maxZoom))
       }
     }
-  }
-
-  fun togglePoseSelector() {
-    if (!isEnabled) return
-    isPoseSelectorOpen = !isPoseSelectorOpen
-    recompute()
-  }
-
-  fun selectPose(pose: PoseTemplate) {
-    activePose = pose
-    if (pose == PoseTemplate.NONE) isPoseSelectorOpen = false
-    if (isEnabled) recompute()
-  }
-
-  fun togglePoseMirror() {
-    isPoseMirrored = !isPoseMirrored
-    if (isEnabled) recompute()
   }
 
   fun onHostPaused() {
@@ -148,20 +143,25 @@ class CompositionAssistController(
   fun acquireAnalyzer(isFrontCameraProvider: () -> Boolean): ImageAnalysis.Analyzer? {
     if (!isEnabled) return null
     analyzer?.close()
-    return AiCompositionAnalyzer(isFrontCameraProvider) { subject, lighting ->
+    return AiCompositionAnalyzer(isFrontCameraProvider, semanticBrain) { subject, clutter, labels ->
       if (!isEnabled) return@AiCompositionAnalyzer
       latestSubject = subject
-      latestLighting = lighting
-      portraitConsecutiveFrames = if (subject?.scene == CompositionSceneType.PORTRAIT) portraitConsecutiveFrames + 1 else 0
+      latestClutter = clutter
+      latestLabels = labels
+      latestDirective = semanticBrain.evaluateSemanticDirective(subject, clutter, currentZoom, maxZoom, labels)
+      portraitOrSemanticHits =
+        if (subject?.scene == CompositionSceneType.PORTRAIT || latestDirective.recommendedZoom != null) portraitOrSemanticHits + 1
+        else 0
       recompute()
-      maybeTriggerPortraitAutoZoom()
+      maybeTriggerAutoZoom()
     }.also { analyzer = it }
   }
 
-  private fun maybeTriggerPortraitAutoZoom() {
+  private fun maybeTriggerAutoZoom() {
+    if (!autoLensEnabled || !isBackCamera) return
     val suggested = uiState.suggestedZoomRatio ?: return
     val now = SystemClock.elapsedRealtime()
-    if (portraitConsecutiveFrames >= 4 && now >= manualZoomCooldownUntilMs && now - lastAutoZoomMs >= 1800L) {
+    if (portraitOrSemanticHits >= 4 && now >= manualZoomCooldownUntilMs && now - lastAutoZoomMs >= 2000L) {
       lastAutoZoomMs = now
       onAutoPortraitZoom(suggested)
     }
@@ -170,6 +170,7 @@ class CompositionAssistController(
   fun release() {
     setEnabled(false)
     voiceCoach.shutdown()
+    semanticBrain.release()
   }
 
   private fun recompute() {
@@ -181,12 +182,30 @@ class CompositionAssistController(
       currentZoomRatio = currentZoom,
       maxZoomRatio = maxZoom,
       selectedScheme = selectedScheme,
-      lighting = latestLighting,
-      activePose = activePose,
-      isPoseMirrored = isPoseMirrored,
-      isPoseSelectorOpen = isPoseSelectorOpen,
+      semanticDirective = latestDirective,
+      lighting = latestClutter.lighting,
+      autoLensEnabled = autoLensEnabled,
+      autoBestTakeEnabled = autoBestTakeEnabled,
       isVoiceEnabled = isVoiceEnabled,
     )
+    val now = SystemClock.elapsedRealtime()
+    if (next.arTarget.isLocked && !wasLocked && now - lastHapticMs > 700L) {
+      lastHapticMs = now
+      onLevelAchievedHaptic()
+    }
+    wasLocked = next.arTarget.isLocked
+
+    if (next.isBestTakeReady && now - lastAutoCaptureMs > 3800L) {
+      if (bestTakeHoldStartMs == 0L) bestTakeHoldStartMs = now
+      else if (now - bestTakeHoldStartMs >= 550L) {
+        bestTakeHoldStartMs = 0L
+        lastAutoCaptureMs = now
+        onBestTakeAutoCapture()
+      }
+    } else {
+      bestTakeHoldStartMs = 0L
+    }
+
     uiState = next
     if (isEnabled && isVoiceEnabled) voiceCoach.onHintUpdated(next.hint)
   }
@@ -196,6 +215,8 @@ data class CompositionSessionHandles(
   val controller: CompositionAssistController,
   val setAiEnabled: (Boolean) -> Unit,
   val setVoiceEnabled: (Boolean) -> Unit,
+  val setAutoLensEnabled: (Boolean) -> Unit,
+  val setAutoBestTakeEnabled: (Boolean) -> Unit,
   val selectScheme: (CompositionScheme) -> Unit,
 )
 
@@ -205,6 +226,7 @@ fun rememberCompositionAssistSession(
   currentZoomRatio: Float,
   maxZoomRatio: Float,
   onAutoPortraitZoom: (Float) -> Unit,
+  onBestTakeAutoCapture: () -> Unit,
 ): CompositionSessionHandles {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -213,19 +235,24 @@ fun rememberCompositionAssistSession(
 
   val enabledPersisted by CompositionPreferences.isEnabledFlow(context).collectAsState(initial = false)
   val voicePersisted by CompositionPreferences.isVoiceEnabledFlow(context).collectAsState(initial = false)
+  val autoLensPersisted by CompositionPreferences.isAutoLensEnabledFlow(context).collectAsState(initial = true)
+  val autoBestTakePersisted by CompositionPreferences.isAutoBestTakeEnabledFlow(context).collectAsState(initial = false)
   val schemePersisted by CompositionPreferences.selectedSchemeFlow(context).collectAsState(initial = CompositionScheme.AUTO_SMART)
 
   val controller = remember {
     CompositionAssistController(
       appContext = context.applicationContext,
-      onLevelAchievedHaptic = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+      onLevelAchievedHaptic = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
       onAutoPortraitZoom = onAutoPortraitZoom,
+      onBestTakeAutoCapture = onBestTakeAutoCapture,
     )
   }
 
   controller.syncCameraContext(isBackCamera, currentZoomRatio, maxZoomRatio)
   LaunchedEffect(enabledPersisted) { controller.setEnabled(enabledPersisted) }
   LaunchedEffect(voicePersisted) { controller.setVoiceEnabled(voicePersisted) }
+  LaunchedEffect(autoLensPersisted) { controller.setAutoLensEnabled(autoLensPersisted) }
+  LaunchedEffect(autoBestTakePersisted) { controller.setAutoBestTakeEnabled(autoBestTakePersisted) }
   LaunchedEffect(schemePersisted) { controller.selectScheme(schemePersisted) }
 
   DisposableEffect(lifecycleOwner) {
@@ -241,6 +268,8 @@ fun rememberCompositionAssistSession(
     controller = controller,
     setAiEnabled = { target -> scope.launch { CompositionPreferences.setEnabled(context, target) } },
     setVoiceEnabled = { target -> scope.launch { CompositionPreferences.setVoiceEnabled(context, target) } },
+    setAutoLensEnabled = { target -> scope.launch { CompositionPreferences.setAutoLensEnabled(context, target) } },
+    setAutoBestTakeEnabled = { target -> scope.launch { CompositionPreferences.setAutoBestTakeEnabled(context, target) } },
     selectScheme = { target ->
       controller.selectScheme(target)
       scope.launch { CompositionPreferences.setSelectedScheme(context, target) }

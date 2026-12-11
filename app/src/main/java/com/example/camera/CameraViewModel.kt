@@ -121,11 +121,18 @@ class CameraViewModel : ViewModel() {
     isFront: Boolean,
     params: ToneStyleParams,
     liveCompositionScore: Int? = null,
+    rollCorrectionDeg: Float = 0f,
+    subjectCenterNormalized: Pair<Float, Float>? = null,
+    targetPointNormalized: Pair<Float, Float>? = null,
   ) {
     _uiState.update { it.copy(isCapturing = false) }
     val appCtx = ctx.applicationContext
     viewModelScope.launch {
-      val saved = runCatching { PhotoProcessor.processAndSave(appCtx, bytes, rot, isFront, params, liveCompositionScore) }.getOrNull()
+      val saved = runCatching {
+        PhotoProcessor.processAndSave(
+          appCtx, bytes, rot, isFront, params, liveCompositionScore, rollCorrectionDeg, subjectCenterNormalized, targetPointNormalized
+        )
+      }.getOrNull()
       _uiState.update { s ->
         if (saved != null) s.copy(sessionPhotos = (s.sessionPhotos + saved).takeLast(30), toastMessageRes = R.string.toast_photo_saved)
         else s.copy(toastMessageRes = R.string.error_save_failed)

@@ -20,14 +20,26 @@ enum class CompositionScheme(@StringRes val labelRes: Int) {
   CENTER_SYMMETRY(R.string.comp_scheme_center),
 }
 
-enum class PoseTemplate(@StringRes val labelRes: Int) {
-  NONE(R.string.comp_pose_none),
-  SOLO_STANDING(R.string.comp_pose_solo_stand),
-  HALF_BODY_CHIC(R.string.comp_pose_half_body),
-  WALKING_CANDID(R.string.comp_pose_walk),
-  COUPLE_COZY(R.string.comp_pose_couple),
-  BESTIES_DUO(R.string.comp_pose_duo),
+enum class SemanticDiagnosis(@StringRes val labelRes: Int) {
+  CLEAR(R.string.sem_diag_clear),
+  HEAD_DISTRACTION(R.string.sem_diag_head_pole),
+  CROWDED_BG(R.string.sem_diag_crowded_bg),
+  BACKLIT_PORTRAIT(R.string.sem_diag_backlit),
+  WIDE_EDGE_DISTORTION(R.string.sem_diag_edge_stretch),
+  SCENIC_WIDE(R.string.sem_diag_scenic_wide),
+  TABLETOP_STILL(R.string.sem_diag_tabletop),
 }
+
+enum class DirectorCueType(@StringRes val messageRes: Int?) {
+  NONE(null),
+  CHIN_RIGHT_10(R.string.dir_chin_right),
+  CHIN_LEFT_10(R.string.dir_chin_left),
+  SMILE_NATURAL(R.string.dir_smile_natural),
+  TILT_SOFTEN(R.string.dir_tilt_soften),
+  BEST_TAKE_LOCKED(R.string.dir_best_take_locked),
+}
+
+enum class HeightDeltaHint { NONE, LOWER_20CM, RAISE_SLIGHT }
 
 enum class CompositionHintType(@StringRes val messageRes: Int?, @StringRes val voiceRes: Int? = null) {
   NONE(null, null),
@@ -40,6 +52,12 @@ enum class CompositionHintType(@StringRes val messageRes: Int?, @StringRes val v
   MOVE_DOWN(R.string.comp_hint_move_down, R.string.voice_move_down),
   MOVE_CLOSER(R.string.comp_hint_move_closer, R.string.voice_move_closer),
   STEP_BACK(R.string.comp_hint_step_back, R.string.voice_step_back),
+  LOWER_ANGLE(R.string.comp_hint_lower_angle, R.string.comp_hint_lower_angle),
+  RAISE_ANGLE(R.string.comp_hint_raise_angle, R.string.comp_hint_raise_angle),
+  STEP_LEFT_CLEAR(R.string.comp_hint_clear_left, R.string.comp_hint_clear_left),
+  STEP_RIGHT_CLEAR(R.string.comp_hint_clear_right, R.string.comp_hint_clear_right),
+  TELE_CLEAR_SWITCH(R.string.comp_hint_tele_switch, null),
+  AR_LOCKED(R.string.comp_hint_ar_locked, R.string.voice_ar_locked),
   PORTRAIT_ZOOMING(R.string.comp_hint_portrait_zooming, null),
   PORTRAIT_READY(R.string.comp_hint_portrait_ready, R.string.voice_ready),
   PET_READY(R.string.comp_hint_pet_ready, R.string.voice_ready),
@@ -59,12 +77,34 @@ data class FrameDimensions(val width: Int = 480, val height: Int = 640)
 
 data class LightingStats(val lumaMean: Float = 0.5f, val lumaContrast: Float = 0.22f)
 
+/** Monocular background-clutter, head-distraction, and backlight depth proxy. */
+data class DepthClutterMap(
+  val lighting: LightingStats = LightingStats(),
+  val bgClutterLeft: Float = 0.1f,
+  val bgClutterRight: Float = 0.1f,
+  val headRegionClutter: Float = 0.1f,
+  val centerFocusScore: Float = 0.5f,
+  val isBacklit: Boolean = false,
+  val clearSideDirection: Int = 0, // -1 = step left, +1 = step right, 0 = clear
+)
+
+data class FaceExpressionState(
+  val eulerY: Float = 0f,
+  val eulerZ: Float = 0f,
+  val smilingProb: Float = 0.5f,
+  val eyesOpenProb: Float = 0.9f,
+  val isNaturalPeak: Boolean = false,
+)
+
 data class DetectedSubject(
   val box: NormalizedRect,
   val scene: CompositionSceneType,
   val confidence: Float,
   val frameDimensions: FrameDimensions,
   val lighting: LightingStats = LightingStats(),
+  val depthClutter: DepthClutterMap = DepthClutterMap(lighting = lighting),
+  val expression: FaceExpressionState? = null,
+  val shoulderTiltDeg: Float? = null,
 )
 
 data class CompositionPlan(
@@ -76,11 +116,36 @@ data class CompositionPlan(
   val isRecommended: Boolean = false,
 )
 
+data class SemanticDirective(
+  val diagnosis: SemanticDiagnosis = SemanticDiagnosis.CLEAR,
+  val recommendedZoom: Float? = null,
+  val shiftX: Float = 0f, // -left .. +right normalized AR nudge
+  val shiftY: Float = 0f, // -up .. +down normalized AR nudge
+  val depthZ: Float = 0f, // -step back .. +move closer
+  val heightHint: HeightDeltaHint = HeightDeltaHint.NONE,
+  val directorCue: DirectorCueType = DirectorCueType.NONE,
+  val usedOnDeviceVlm: Boolean = false,
+  val vlmSummary: String? = null,
+)
+
+/** 6-DoF AR Reticle offset relative to screen center (0,0 = center dot inside target ring). */
+data class ArTargetState(
+  val offsetX: Float = 0f, // -0.42..+0.42 normalized screen offset
+  val offsetY: Float = 0f,
+  val depthRingDelta: Float = 0f, // -1..+1 controls outer depth arc
+  val distanceToLock: Float = 0f,
+  val isLocked: Boolean = false,
+)
+
 data class SensorTiltState(
   val rollDegrees: Float = 0f,
   val pitchFromVerticalDegrees: Float = 0f,
+  val yawDegrees: Float = 0f,
   val overheadOffsetX: Float = 0f,
   val overheadOffsetY: Float = 0f,
+  val relShiftX: Float = 0f, // 6-DoF VIO/IMU damped spatial translation
+  val relShiftY: Float = 0f,
+  val relShiftZ: Float = 0f,
   val shakeScore: Float = 0f,
   val mode: LevelMode = LevelMode.HORIZONTAL,
   val isLeveled: Boolean = false,
@@ -93,16 +158,18 @@ data class CompositionUiState(
   val primarySubject: DetectedSubject? = null,
   val targetPoint: Pair<Float, Float> = 0.5f to 0.5f,
   val targetBox: NormalizedRect? = null,
+  val arTarget: ArTargetState = ArTargetState(),
+  val semanticDirective: SemanticDirective = SemanticDirective(),
   val hint: CompositionHintType = CompositionHintType.NONE,
   val isPortraitModeActive: Boolean = false,
   val suggestedZoomRatio: Float? = null,
   val isOptimalReady: Boolean = false,
+  val isBestTakeReady: Boolean = false,
   val aestheticScore: Int = 0,
   val selectedScheme: CompositionScheme = CompositionScheme.AUTO_SMART,
   val availablePlans: List<CompositionPlan> = emptyList(),
   val activePlan: CompositionPlan? = null,
-  val activePose: PoseTemplate = PoseTemplate.NONE,
-  val isPoseMirrored: Boolean = false,
-  val isPoseSelectorOpen: Boolean = false,
+  val autoLensEnabled: Boolean = true,
+  val autoBestTakeEnabled: Boolean = false,
   val isVoiceEnabled: Boolean = false,
 )
