@@ -77,7 +77,7 @@ data class FrameDimensions(val width: Int = 480, val height: Int = 640)
 
 data class LightingStats(val lumaMean: Float = 0.5f, val lumaContrast: Float = 0.22f)
 
-/** Monocular background-clutter, head-distraction, and backlight depth proxy. */
+/** Monocular background-clutter, head-distraction, VIO parallax, and backlight depth proxy. */
 data class DepthClutterMap(
   val lighting: LightingStats = LightingStats(),
   val bgClutterLeft: Float = 0.1f,
@@ -86,6 +86,13 @@ data class DepthClutterMap(
   val centerFocusScore: Float = 0.5f,
   val isBacklit: Boolean = false,
   val clearSideDirection: Int = 0, // -1 = step left, +1 = step right, 0 = clear
+  val parallaxSeparation: Float = 0f,
+  val vioPullX: Float = 0f,
+  val vioPullY: Float = 0f,
+  val structuralLineScore: Float = 0f,
+  val perspectiveConvergence: Float = 0f,
+  val coherentTextureDensity: Float = 0.5f,
+  val isLowLightOrLowContrast: Boolean = false,
 )
 
 data class FaceExpressionState(
@@ -105,6 +112,8 @@ data class DetectedSubject(
   val depthClutter: DepthClutterMap = DepthClutterMap(lighting = lighting),
   val expression: FaceExpressionState? = null,
   val shoulderTiltDeg: Float? = null,
+  val trackingId: Int? = null,
+  val isSubjectLocked: Boolean = false,
 )
 
 data class CompositionPlan(
@@ -130,7 +139,7 @@ data class SemanticDirective(
 
 /** 6-DoF AR Reticle offset relative to screen center (0,0 = center dot inside target ring). */
 data class ArTargetState(
-  val offsetX: Float = 0f, // -0.42..+0.42 normalized screen offset
+  val offsetX: Float = 0f, // -0.45..+0.45 normalized screen offset
   val offsetY: Float = 0f,
   val depthRingDelta: Float = 0f, // -1..+1 controls outer depth arc
   val distanceToLock: Float = 0f,
@@ -143,7 +152,7 @@ data class SensorTiltState(
   val yawDegrees: Float = 0f,
   val overheadOffsetX: Float = 0f,
   val overheadOffsetY: Float = 0f,
-  val relShiftX: Float = 0f, // 6-DoF VIO/IMU damped spatial translation
+  val relShiftX: Float = 0f,
   val relShiftY: Float = 0f,
   val relShiftZ: Float = 0f,
   val shakeScore: Float = 0f,
@@ -162,9 +171,13 @@ data class CompositionUiState(
   val semanticDirective: SemanticDirective = SemanticDirective(),
   val hint: CompositionHintType = CompositionHintType.NONE,
   val isPortraitModeActive: Boolean = false,
+  val isSubjectLocked: Boolean = false,
+  val isAcquiringScene: Boolean = false,
+  val isLensTransitioning: Boolean = false,
   val suggestedZoomRatio: Float? = null,
   val isOptimalReady: Boolean = false,
   val isBestTakeReady: Boolean = false,
+  val bestTakeProgress: Float = 0f,
   val aestheticScore: Int = 0,
   val selectedScheme: CompositionScheme = CompositionScheme.AUTO_SMART,
   val availablePlans: List<CompositionPlan> = emptyList(),

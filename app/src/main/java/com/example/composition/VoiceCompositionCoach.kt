@@ -36,10 +36,10 @@ class VoiceCompositionCoach(context: Context) {
       pendingSinceMs = now
       return
     }
-    if (now - pendingSinceMs < 380L) return
-    val isReadyCue = voiceRes == com.example.R.string.voice_ready
-    val minCooldown = if (isReadyCue && lastSpokenHint != hint) 1800L else 3000L
-    if (hint == lastSpokenHint && now - lastSpokenMs < 6000L) return
+    if (now - pendingSinceMs < 650L) return
+    val isReadyCue = voiceRes == com.example.R.string.voice_ready || voiceRes == com.example.R.string.voice_ar_locked
+    val minCooldown = if (isReadyCue && lastSpokenHint != hint) 3000L else 4500L
+    if (hint == lastSpokenHint && now - lastSpokenMs < 8000L) return
     if (now - lastSpokenMs < minCooldown) return
 
     val text = appContext.getString(voiceRes)

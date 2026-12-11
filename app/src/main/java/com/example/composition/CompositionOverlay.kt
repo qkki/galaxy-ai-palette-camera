@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -73,6 +74,8 @@ import kotlin.math.abs
 @Composable
 fun CompositionOverlay(
   state: CompositionUiState,
+  uiRotationDegrees: Float = 0f,
+  onResetSubjectLock: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   if (!state.isEnabled) return
@@ -80,16 +83,18 @@ fun CompositionOverlay(
   val tilt = state.tilt
   val directive = state.semanticDirective
 
-  val animOx by animateFloatAsState(ar.offsetX, spring(stiffness = Spring.StiffnessMedium), label = "arX")
-  val animOy by animateFloatAsState(ar.offsetY, spring(stiffness = Spring.StiffnessMedium), label = "arY")
+  val animOx by animateFloatAsState(ar.offsetX, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f), label = "arX")
+  val animOy by animateFloatAsState(ar.offsetY, spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f), label = "arY")
+  val animUiRot by animateFloatAsState(uiRotationDegrees, spring(stiffness = Spring.StiffnessMediumLow), label = "uiRot")
   val reticleColor by animateColorAsState(if (ar.isLocked) CameraSuccess else CameraAmber, label = "arCol")
 
   Box(modifier = modifier.fillMaxSize().testTag("composition_overlay")) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val center = Offset(size.width * 0.5f, size.height * 0.5f)
-      val target = Offset(
-        (center.x + animOx * size.width * 0.65f).coerceIn(28.dp.toPx(), size.width - 28.dp.toPx()),
-        (center.y + animOy * size.height * 0.65f).coerceIn(48.dp.toPx(), size.height - 48.dp.toPx()),
+      // 1:1 camera angular mapping ensures target circle stays world-locked on physical spot during panning
+      val target = if (ar.isLocked) center else Offset(
+        (center.x + animOx * size.width).coerceIn(28.dp.toPx(), size.width - 28.dp.toPx()),
+        (center.y + animOy * size.height).coerceIn(48.dp.toPx(), size.height - 48.dp.toPx()),
       )
 
       // Subtle rule-of-thirds corner dots (minimalist, zero visual noise)
@@ -97,46 +102,69 @@ fun CompositionOverlay(
         drawCircle(Color.White.copy(alpha = 0.28f), 2.dp.toPx(), Offset(px * size.width, py * size.height))
       }
 
-      // Hairline spatial tether connecting screen center dot to 6-DoF AR Target Circle
-      if (!ar.isLocked) {
-        drawLine(
-          color = reticleColor.copy(alpha = 0.72f),
-          start = center,
-          end = target,
-          strokeWidth = 1.25.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
+      if (!state.isLensTransitioning) {
+        // Hairline spatial tether connecting screen center dot to 6-DoF AR Target Circle
+        if (!ar.isLocked) {
+          drawLine(
+            color = reticleColor.copy(alpha = 0.72f),
+            start = center,
+            end = target,
+            strokeWidth = 1.25.dp.toPx(),
+            cap = StrokeCap.Round,
+          )
+        }
+
+        // Dynamic 6-DoF AR Target Circle + buffered Best-Take countdown ring
+        val ringRadius = if (ar.isLocked) 21.dp.toPx() else 23.dp.toPx()
+        if (ar.isLocked) {
+          drawCircle(CameraSuccess.copy(alpha = 0.22f), ringRadius + 7.dp.toPx(), target)
+        }
+        drawCircle(reticleColor, ringRadius, target, style = Stroke(width = if (ar.isLocked) 2.5.dp.toPx() else 1.8.dp.toPx()))
+
+        if (state.bestTakeProgress > 0.02f && ar.isLocked) {
+          val progRadius = ringRadius + 5.dp.toPx()
+          drawArc(
+            color = CameraSuccess,
+            startAngle = -90f,
+            sweepAngle = 360f * state.bestTakeProgress,
+            useCenter = false,
+            topLeft = Offset(target.x - progRadius, target.y - progRadius),
+            size = Size(progRadius * 2f, progRadius * 2f),
+            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+          )
+        } else if (abs(ar.depthRingDelta) > 0.1f && !ar.isLocked) {
+          drawArc(
+            color = Color.White.copy(alpha = 0.75f),
+            startAngle = -60f,
+            sweepAngle = 120f,
+            useCenter = false,
+            topLeft = Offset(target.x - ringRadius - 5.dp.toPx(), target.y - ringRadius - 5.dp.toPx()),
+            size = Size((ringRadius + 5.dp.toPx()) * 2f, (ringRadius + 5.dp.toPx()) * 2f),
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
+          )
+        }
       }
 
-      // Dynamic 6-DoF AR Target Circle
-      val ringRadius = if (ar.isLocked) 21.dp.toPx() else 23.dp.toPx()
-      if (ar.isLocked) {
-        drawCircle(CameraSuccess.copy(alpha = 0.22f), ringRadius + 7.dp.toPx(), target)
-      }
-      drawCircle(reticleColor, ringRadius, target, style = Stroke(width = if (ar.isLocked) 2.5.dp.toPx() else 1.8.dp.toPx()))
-
-      // Depth / focal nudge arc around Target Circle
-      if (abs(ar.depthRingDelta) > 0.1f && !ar.isLocked) {
-        drawArc(
-          color = Color.White.copy(alpha = 0.75f),
-          startAngle = -60f,
-          sweepAngle = 120f,
-          useCenter = false,
-          topLeft = Offset(target.x - ringRadius - 5.dp.toPx(), target.y - ringRadius - 5.dp.toPx()),
-          size = Size((ringRadius + 5.dp.toPx()) * 2f, (ringRadius + 5.dp.toPx()) * 2f),
-          style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round),
-        )
-      }
-
-      // Screen center aiming dot + micro horizon ticks
-      val centerDotColor = if (ar.isLocked) CameraSuccess else Color.White
-      drawCircle(centerDotColor, if (ar.isLocked) 5.dp.toPx() else 4.dp.toPx(), center)
-      drawHorizonTicks(center, tilt.rollDegrees, if (tilt.isLeveled) CameraSuccess else Color.White.copy(alpha = 0.7f))
+      // Screen center aiming dot + micro horizon ticks aligned with held orientation
+      val centerDotColor = if (ar.isLocked && !state.isLensTransitioning) CameraSuccess else Color.White
+      drawCircle(centerDotColor, if (ar.isLocked && !state.isLensTransitioning) 5.dp.toPx() else 4.dp.toPx(), center)
+      drawHorizonTicks(center, tilt.rollDegrees - uiRotationDegrees, if (tilt.isLeveled) CameraSuccess else Color.White.copy(alpha = 0.7f))
     }
 
-    // Top Semantic Diagnosis + Hint + Aesthetic Score pill (inside 3:4 top margin)
+    // Dock AI Diagnosis + Hint + Director Cue along the physically held top edge & rotate smoothly to horizontal when landscape!
+    val snapQuarter = ((uiRotationDegrees.toInt() % 360) + 360) % 360
+    val bannerAlign = when (snapQuarter) {
+      90 -> Alignment.CenterEnd
+      270 -> Alignment.CenterStart
+      180 -> Alignment.BottomCenter
+      else -> Alignment.TopCenter
+    }
+
     Column(
-      modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+      modifier = Modifier
+        .align(bannerAlign)
+        .padding(12.dp)
+        .rotateWithLayout(snapQuarter, animUiRot),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -144,6 +172,7 @@ fun CompositionOverlay(
       Row(
         modifier = Modifier.clip(CircleShape).background(Color(0xB8101216))
           .border(0.75.dp, if (ar.isLocked) CameraSuccess.copy(alpha = 0.8f) else CameraGlassBorder, CircleShape)
+          .clickable { onResetSubjectLock() }
           .padding(horizontal = 12.dp, vertical = 6.dp).testTag("composition_hint_pill"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -154,12 +183,27 @@ fun CompositionOverlay(
           tint = if (ar.isLocked) CameraSuccess else CameraAmber,
           modifier = Modifier.size(14.dp),
         )
+        val lockText = when {
+          state.isLensTransitioning -> stringResource(R.string.comp_status_lens_switching)
+          state.isSubjectLocked && state.primarySubject != null ->
+            stringResource(R.string.comp_status_locked_fmt, stringResource(state.primarySubject.scene.labelRes))
+          state.isAcquiringScene -> stringResource(R.string.comp_status_acquiring)
+          else -> stringResource(directive.diagnosis.labelRes)
+        }
         Text(
-          stringResource(directive.diagnosis.labelRes),
+          lockText,
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.SemiBold,
-          color = if (directive.diagnosis == SemanticDiagnosis.CLEAR) CameraTextPrimary else CameraAmber,
+          color = if (state.isSubjectLocked && !state.isLensTransitioning) CameraSuccess else CameraAmber,
         )
+        if (directive.diagnosis != SemanticDiagnosis.CLEAR) {
+          Text("·", style = MaterialTheme.typography.labelSmall, color = CameraTextPrimary.copy(alpha = 0.5f))
+          Text(
+            stringResource(directive.diagnosis.labelRes),
+            style = MaterialTheme.typography.labelSmall,
+            color = CameraAmber,
+          )
+        }
         if (directive.usedOnDeviceVlm) {
           Text(stringResource(R.string.sem_vlm_tag), style = MaterialTheme.typography.labelSmall, color = Color(0xFF38BDF8))
         }
@@ -186,7 +230,6 @@ fun CompositionOverlay(
         )
       }
 
-      // Director-level micro pose/expression prompt banner (concise text, zero face occlusion)
       val cueRes = directive.directorCue.messageRes
       AnimatedVisibility(visible = cueRes != null, enter = fadeIn(), exit = fadeOut()) {
         cueRes?.let { res ->
@@ -211,6 +254,30 @@ fun CompositionOverlay(
     }
   }
 }
+
+private fun Modifier.rotateWithLayout(snapQuarter: Int, animatedDegrees: Float): Modifier =
+  this.layout { measurable, constraints ->
+    val swapAxes = snapQuarter == 90 || snapQuarter == 270
+    val childConstraints = if (swapAxes) {
+      constraints.copy(
+        minWidth = constraints.minHeight,
+        maxWidth = constraints.maxHeight,
+        minHeight = constraints.minWidth,
+        maxHeight = constraints.maxWidth,
+      )
+    } else constraints
+    val placeable = measurable.measure(childConstraints)
+    val layoutW = if (swapAxes) placeable.height else placeable.width
+    val layoutH = if (swapAxes) placeable.width else placeable.height
+    layout(layoutW, layoutH) {
+      placeable.placeWithLayer(
+        x = (layoutW - placeable.width) / 2,
+        y = (layoutH - placeable.height) / 2,
+      ) {
+        rotationZ = animatedDegrees
+      }
+    }
+  }
 
 /**
  * Compact AI Composition HUD Strip above the bottom lens bar:

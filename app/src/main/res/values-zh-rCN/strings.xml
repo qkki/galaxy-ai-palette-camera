@@ -76,6 +76,10 @@
     <string name="cd_toggle_resolution">切换拍照分辨率</string>
     <string name="resolution_badge_format">%1$dMP</string>
     <string name="toast_resolution_switched">已切换出图规格：%1$dMP</string>
+    <string name="toast_hal_12mp_cap">系统底层未对第三方开放 50/200MP 接口，已锁定物理最高 12MP</string>
+    <string name="comp_status_acquiring">感知场景中…</string>
+    <string name="comp_status_lens_switching">镜头切换稳定中…</string>
+    <string name="comp_status_locked_fmt">已锁定 · %1$s</string>
 
     <string name="comp_scheme_auto">智能方案</string>
     <string name="comp_scheme_thirds">三分构图</string>

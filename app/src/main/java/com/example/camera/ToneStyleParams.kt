@@ -51,3 +51,16 @@ enum class FocalLens(val ratio: Float, val label: String) {
   TELE_3X(3.0f, "3x"),
   TELE_5X(5.0f, "5x"),
 }
+
+enum class ResolutionTier(
+  val targetMp: Int,
+  val label: String,
+  val minPx: Long,
+  val maxPx: Long,
+  val requiresMaxResMode: Boolean,
+) {
+  MP_12(12, "12MP", 11_900_000L, 18_000_000L, false),
+  MP_24(24, "24MP", 20_000_000L, 32_000_000L, false),
+  MP_50(50, "50MP", 44_000_000L, 64_000_000L, true),
+  MP_200(200, "200MP", 170_000_000L, 230_000_000L, true),
+}

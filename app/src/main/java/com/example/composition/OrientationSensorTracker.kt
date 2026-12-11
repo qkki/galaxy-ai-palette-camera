@@ -5,8 +5,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.hardware.display.DisplayManager
-import android.view.Display
 import android.view.Surface
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -14,79 +12,96 @@ import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /**
- * 6-DoF Visual-Inertial IMU Pose & Shake tracker (Rotation Vector + Linear Acceleration + Gyroscope).
- * Zero overhead when unregistered/disabled.
+ * Pure IMU Gyroscope + Game Rotation Vector Pose & Shake tracker:
+ * - Prefers TYPE_GAME_ROTATION_VECTOR (magnetometer-free!) to avoid indoor metal magnetic jumps
+ * - Integrates calibrated TYPE_GYROSCOPE rates cleanly in the active screen frame for smooth
+ *   gimbal-lock-free angular deltas (replaces singular getOrientation()[0] compass azimuth!)
  */
-class OrientationSensorTracker(context: Context, private val onTiltChanged: (SensorTiltState) -> Unit) : SensorEventListener {
+class OrientationSensorTracker(
+  context: Context,
+  private val targetRotationProvider: () -> Int = { Surface.ROTATION_0 },
+  private val onTiltChanged: (SensorTiltState) -> Unit,
+) : SensorEventListener {
 
   private val appContext = context.applicationContext
   private val sm = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private var registered = false
   private val rawR = FloatArray(9)
   private val outR = FloatArray(9)
-  private val orientationAngles = FloatArray(3)
   private var hasGyro = false
 
   private var gx = 0f; private var gy = 1f; private var gz = 0f; private var shake = 0f
   private var pGx = 0f; private var pGy = 1f; private var pGz = 0f
-  private var yawDeg = 0f
-  private var relX = 0f; private var relY = 0f; private var relZ = 0f
-  private var lastAccelNs = 0L
+  private var cumYawDeg = 0f
+  private var cumPitchDeg = 0f
+  private var lastGyroNs = 0L
   private var lastLeveled = false; private var lastSteady = true; private var lastMode = LevelMode.HORIZONTAL
 
   fun start() {
     if (registered || sm == null) return
-    val rot = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    // Game rotation vector avoids indoor magnetometer swings (appliances, metal doors)
+    val rot = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+      ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-    val linAccel = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
     val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     hasGyro = gyro != null
     (rot ?: accel)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     gyro?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
-    linAccel?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     registered = true
   }
 
   fun stop() {
     if (!registered) return
     sm?.unregisterListener(this); registered = false; shake = 0f
-    relX = 0f; relY = 0f; relZ = 0f; lastAccelNs = 0L
+    cumYawDeg = 0f; cumPitchDeg = 0f; lastGyroNs = 0L
     lastLeveled = false; lastSteady = true; lastMode = LevelMode.HORIZONTAL
   }
 
   override fun onSensorChanged(event: SensorEvent) {
     when (event.sensor.type) {
-      Sensor.TYPE_ROTATION_VECTOR -> {
+      Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
         SensorManager.getRotationMatrixFromVector(rawR, event.values)
         remap(rawR, outR)
-        SensorManager.getOrientation(outR, orientationAngles)
-        yawDeg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
         smoothGravity(outR[6], outR[7], outR[8])
         emit()
       }
-      Sensor.TYPE_LINEAR_ACCELERATION -> {
-        if (lastAccelNs != 0L) {
-          val dt = ((event.timestamp - lastAccelNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-          // Damped spring displacement estimator so phone motion guides AR reticle cleanly with zero drift
-          relX = (relX * 0.90f + event.values[0] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
-          relY = (relY * 0.90f + event.values[1] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
-          relZ = (relZ * 0.90f + event.values[2] * dt * 0.45f).coerceIn(-0.22f, 0.22f)
-        }
-        lastAccelNs = event.timestamp
-      }
       Sensor.TYPE_ACCELEROMETER -> {
         val norm = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2]).coerceAtLeast(0.001f)
-        val nx = event.values[0] / norm; val ny = event.values[1] / norm; val nz = event.values[2] / norm
-        if (!hasGyro) {
-          val d = abs(nx - pGx) + abs(ny - pGy) + abs(nz - pGz)
-          shake = shake * 0.72f + (d * 8f) * 0.28f; pGx = nx; pGy = ny; pGz = nz
+        val rawX = event.values[0] / norm; val rawY = event.values[1] / norm; val rawZ = event.values[2] / norm
+        val (nx, ny) = when (targetRotationProvider()) {
+          Surface.ROTATION_90 -> -rawY to rawX
+          Surface.ROTATION_180 -> -rawX to -rawY
+          Surface.ROTATION_270 -> rawY to -rawX
+          else -> rawX to rawY
         }
-        smoothGravity(nx, ny, nz); emit()
+        if (!hasGyro) {
+          val d = abs(nx - pGx) + abs(ny - pGy) + abs(rawZ - pGz)
+          shake = shake * 0.72f + (d * 8f) * 0.28f; pGx = nx; pGy = ny; pGz = rawZ
+        }
+        smoothGravity(nx, ny, rawZ); emit()
       }
       Sensor.TYPE_GYROSCOPE -> {
-        val m = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
-        val a = if (m > shake) 0.45f else 0.16f
-        shake = shake * (1f - a) + m * a; emit()
+        val wx = event.values[0]; val wy = event.values[1]; val wz = event.values[2]
+        if (lastGyroNs != 0L) {
+          val dt = ((event.timestamp - lastGyroNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+          // Remap angular velocity into held upright screen coordinates (X = screen right, Y = screen up)
+          val (pitchRateRad, yawRateRad) = when (targetRotationProvider()) {
+            Surface.ROTATION_90 -> wy to -wx
+            Surface.ROTATION_180 -> -wx to -wy
+            Surface.ROTATION_270 -> -wy to wx
+            else -> wx to wy
+          }
+          // Right-hand rule: panning camera right is negative yawRateRad around screen +Y; tilting up is positive pitchRateRad around +X
+          val dYawDeg = Math.toDegrees((-yawRateRad * dt).toDouble()).toFloat()
+          val dPitchDeg = Math.toDegrees((pitchRateRad * dt).toDouble()).toFloat()
+          if (abs(dYawDeg) > 0.015f) cumYawDeg += dYawDeg
+          if (abs(dPitchDeg) > 0.015f) cumPitchDeg += dPitchDeg
+        }
+        lastGyroNs = event.timestamp
+        val m = sqrt(wx * wx + wy * wy + wz * wz)
+        val a = if (m > shake) 0.35f else 0.18f
+        shake = shake * (1f - a) + m * a
+        emit()
       }
     }
   }
@@ -106,20 +121,22 @@ class OrientationSensorTracker(context: Context, private val onTiltChanged: (Sen
       lastMode == LevelMode.OVERHEAD && abs(gz) < 0.84f -> LevelMode.HORIZONTAL
       else -> lastMode
     }.also { lastMode = it }
-    val leveled = if (mode == LevelMode.OVERHEAD) xy < (if (lastLeveled) 0.065f else 0.042f) else abs(roll) < (if (lastLeveled) 1.9f else 1.25f)
+    // Practical handheld level tolerance with wide hysteresis (enter < 2.2 deg, stay < 3.4 deg)
+    val leveled = if (mode == LevelMode.OVERHEAD) xy < (if (lastLeveled) 0.08f else 0.055f) else abs(roll) < (if (lastLeveled) 3.4f else 2.2f)
     lastLeveled = leveled
-    val steady = if (lastSteady) shake < 0.58f else shake < 0.30f
+    // Relaxed shake hysteresis so normal panning toward the target ring doesn't spam "Hold steady"
+    val steady = if (lastSteady) shake < 1.35f else shake < 0.65f
     lastSteady = steady
     onTiltChanged(
       SensorTiltState(
         rollDegrees = roll,
         pitchFromVerticalDegrees = pitch,
-        yawDegrees = yawDeg,
+        yawDegrees = cumYawDeg,
         overheadOffsetX = gx.coerceIn(-1f, 1f),
         overheadOffsetY = gy.coerceIn(-1f, 1f),
-        relShiftX = relX,
-        relShiftY = relY,
-        relShiftZ = relZ,
+        relShiftX = cumYawDeg,
+        relShiftY = cumPitchDeg,
+        relShiftZ = 0f,
         shakeScore = shake,
         mode = mode,
         isLeveled = leveled,
@@ -129,8 +146,7 @@ class OrientationSensorTracker(context: Context, private val onTiltChanged: (Sen
   }
 
   private fun remap(inR: FloatArray, out: FloatArray) {
-    val rot = (appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
-    when (rot) {
+    when (targetRotationProvider()) {
       Surface.ROTATION_90 -> SensorManager.remapCoordinateSystem(inR, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X, out)
       Surface.ROTATION_180 -> SensorManager.remapCoordinateSystem(inR, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y, out)
       Surface.ROTATION_270 -> SensorManager.remapCoordinateSystem(inR, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X, out)

@@ -171,7 +171,7 @@ class SemanticSceneBrain {
   }
 
   private fun evaluateDirectorCue(subject: DetectedSubject): DirectorCueType {
-    if (subject.scene != CompositionSceneType.PORTRAIT) return DirectorCueType.NONE
+    if (subject.scene != CompositionSceneType.PORTRAIT || subject.confidence < 0.88f) return DirectorCueType.NONE
     val expr = subject.expression ?: return DirectorCueType.NONE
     if (expr.isNaturalPeak) return DirectorCueType.BEST_TAKE_LOCKED
     return when {

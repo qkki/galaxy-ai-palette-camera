@@ -78,20 +78,76 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `capture resolution ranker prioritizes 24MP then 50MP then 12MP and supports 12MP toggle`() {
-    val with24Mp = listOf(Size(2048, 1536), Size(4000, 3000), Size(5792, 4344), Size(8160, 6120))
-    assertEquals(Size(5792, 4344), CameraHardwareOptimizer.rankSizesForCapture(with24Mp, true).first())
+  fun `capture resolution ranker prioritizes 12MP, 24MP, 50MP, and 200MP tiers`() {
+    val fullHardwareSizes = listOf(
+      Size(2048, 1536),
+      Size(3840, 2880), // 11.06MP - must be outranked by 4000x3000 (12MP) and 4080x3060 (12.5MP)
+      Size(4000, 3000),
+      Size(4080, 3060),
+      Size(5792, 4344),
+      Size(8160, 6120),
+      Size(16320, 12240),
+    )
+    val best12Mp = CameraHardwareOptimizer.rankSizesForTier(fullHardwareSizes, com.example.camera.ResolutionTier.MP_12).first()
+    assertTrue(best12Mp.width.toLong() * best12Mp.height >= 12_000_000L)
+    assertEquals(Size(5792, 4344), CameraHardwareOptimizer.rankSizesForTier(fullHardwareSizes, com.example.camera.ResolutionTier.MP_24).first())
+    assertEquals(Size(8160, 6120), CameraHardwareOptimizer.rankSizesForTier(fullHardwareSizes, com.example.camera.ResolutionTier.MP_50).first())
+    assertEquals(Size(16320, 12240), CameraHardwareOptimizer.rankSizesForTier(fullHardwareSizes, com.example.camera.ResolutionTier.MP_200).first())
 
-    val without24Mp = listOf(Size(2048, 1536), Size(4000, 3000), Size(8160, 6120))
-    assertEquals(Size(8160, 6120), CameraHardwareOptimizer.rankSizesForCapture(without24Mp, true).first())
-    assertEquals(Size(4000, 3000), CameraHardwareOptimizer.rankSizesForCapture(without24Mp, false).first())
-
+    val tiers = listOf(
+      com.example.camera.ResolutionTier.MP_12,
+      com.example.camera.ResolutionTier.MP_24,
+      com.example.camera.ResolutionTier.MP_50,
+      com.example.camera.ResolutionTier.MP_200,
+    )
     val vm = CameraViewModel()
-    vm.updateActiveResolution(8160, 6120, canToggle12MpAndMax = true)
-    assertEquals(50, vm.uiState.value.activeMegapixels)
+    vm.updateZoomBounds(0.6f, 100f)
+    vm.selectLens(FocalLens.TELE_3X)
+    vm.updateActiveResolution(16320, 12240, supportedTiers = tiers, physicalId = "2")
+    assertEquals(200, vm.uiState.value.activeMegapixels)
     assertTrue(vm.uiState.value.preferHighResMode)
-    vm.toggleHighResMode()
+
+    // Selecting 200MP automatically moves 3x lens to 1x (200MP HP2 sensor)
+    vm.selectResolutionTier(com.example.camera.ResolutionTier.MP_200)
+    assertEquals(com.example.camera.ResolutionTier.MP_200, vm.uiState.value.selectedResolutionTier)
+    assertEquals(FocalLens.WIDE, vm.uiState.value.selectedLens)
+
+    vm.selectResolutionTier(com.example.camera.ResolutionTier.MP_12)
     assertFalse(vm.uiState.value.preferHighResMode)
+  }
+
+  @Test
+  fun `visual inertial tracker and 3d aesthetic gradient optimizer solve gaze-room and parallax`() {
+    val vio = com.example.composition.VisualInertialTracker()
+    val size = com.example.composition.VisualInertialTracker.GRID_SIZE
+    val grid1 = FloatArray(size) { idx -> (idx % 16) / 16f }
+    val grid2 = FloatArray(size) { idx -> ((idx + 1) % 16) / 16f }
+    val box = NormalizedRect(0.35f, 0.3f, 0.6f, 0.7f)
+    vio.updateFrame(grid1, box, 0f, 0f, 0f, 70)
+    vio.updateFrame(grid2, box, 0.02f, 0f, 0f, 86)
+    val state = vio.updateFrame(grid1, box, 0.0f, 0f, 0f, 75)
+    assertTrue(state.rememberedBestScore >= 86)
+    assertTrue(state.parallaxSeparation in 0f..1f)
+
+    val subjectFacingLeft = DetectedSubject(
+      box = NormalizedRect(0.40f, 0.25f, 0.65f, 0.65f),
+      scene = CompositionSceneType.PORTRAIT,
+      confidence = 0.94f,
+      frameDimensions = FrameDimensions(480, 640),
+      expression = FaceExpressionState(eulerY = 22f, eulerZ = 1f, smilingProb = 0.8f, eyesOpenProb = 0.96f, isNaturalPeak = true),
+    )
+    val grad = com.example.composition.AestheticGradientOptimizer.solveOptimalViewpoint(
+      subject = subjectFacingLeft,
+      baseTarget = 0.333f to 0.333f,
+      tilt = SensorTiltState(rollDegrees = 0.2f, isLeveled = true, isSteady = true),
+      clutter = DepthClutterMap(lighting = LightingStats(0.5f, 0.2f), bgClutterLeft = 0.1f, bgClutterRight = 0.1f, headRegionClutter = 0.05f, isBacklit = false, clearSideDirection = 0),
+      directive = com.example.composition.SemanticDirective(),
+      currentZoom = 1.0f,
+      maxZoom = 10f,
+    )
+    assertTrue(grad.fieldScore in 45..99)
+    // With +22 deg eulerY gaze bias (+0.045f), optimal X shifts right of 0.333f to preserve Looking Room
+    assertTrue(grad.optimalTargetX > 0.35f)
   }
 
   @Test
@@ -163,11 +219,67 @@ class ExampleRobolectricTest {
     )
     assertNull(readyState.suggestedZoomRatio)
     assertTrue(readyState.arTarget.isLocked)
+    assertEquals(0f, readyState.arTarget.offsetX, 0.001f)
     assertTrue(readyState.isOptimalReady)
     assertTrue(readyState.isBestTakeReady)
     assertEquals(CompositionHintType.PORTRAIT_READY, readyState.hint)
     assertTrue(readyState.availablePlans.size >= 4)
     assertTrue(readyState.aestheticScore >= 85)
+
+    // Dual-threshold Schmitt trigger hysteresis: holds lock across minor 0.11 displacement & 5.2 deg roll
+    val slightDrift = framedPortrait.copy(box = NormalizedRect(0.28f, 0.16f, 0.54f, 0.56f))
+    val heldLock = CompositionGuidanceEngine.evaluate(
+      isEnabled = true,
+      tilt = SensorTiltState(rollDegrees = 5.2f, mode = LevelMode.HORIZONTAL, isLeveled = false, isSteady = true, shakeScore = 0.8f),
+      subject = slightDrift,
+      committedTargetOverride = readyState.targetPoint,
+      previousLocked = true,
+    )
+    assertTrue(heldLock.arTarget.isLocked)
+    assertTrue(heldLock.isOptimalReady)
+
+    // Strict enter tolerance rejects entering lock at 0.085 dist / 3.5 deg roll when unlocked
+    val looseUnlocked = CompositionGuidanceEngine.evaluate(
+      isEnabled = true,
+      tilt = SensorTiltState(rollDegrees = 3.5f, mode = LevelMode.HORIZONTAL, isLeveled = false, isSteady = true),
+      subject = slightDrift,
+      committedTargetOverride = 0.333f to 0.333f,
+      previousLocked = false,
+    )
+    assertFalse(looseUnlocked.arTarget.isLocked)
+
+    // Strict enter succeeds cleanly within 0.072 dist & 2.5 deg roll
+    val crispUnlocked = CompositionGuidanceEngine.evaluate(
+      isEnabled = true,
+      tilt = SensorTiltState(rollDegrees = 2.2f, mode = LevelMode.HORIZONTAL, isLeveled = true, isSteady = true),
+      subject = framedPortrait.copy(box = NormalizedRect(0.22f, 0.16f, 0.48f, 0.56f)),
+      committedTargetOverride = 0.333f to 0.333f,
+      previousLocked = false,
+    )
+    assertTrue(crispUnlocked.arTarget.isLocked)
+
+    // Lens transition guard pauses locking & auto-capture cleanly
+    val transitioning = CompositionGuidanceEngine.evaluate(
+      isEnabled = true,
+      tilt = SensorTiltState(rollDegrees = 0.2f, isLeveled = true, isSteady = true),
+      subject = framedPortrait,
+      previousLocked = true,
+      isLensTransitioning = true,
+    )
+    assertTrue(transitioning.isLensTransitioning)
+    assertFalse(transitioning.arTarget.isLocked)
+    assertFalse(transitioning.isBestTakeReady)
+
+    // Releases cleanly when shifted well outside 0.145 exit radius
+    val farSubject = framedPortrait.copy(box = NormalizedRect(0.46f, 0.16f, 0.72f, 0.56f))
+    val releasedLock = CompositionGuidanceEngine.evaluate(
+      isEnabled = true,
+      tilt = SensorTiltState(rollDegrees = 0.4f, mode = LevelMode.HORIZONTAL, isLeveled = true, isSteady = true),
+      subject = farSubject,
+      committedTargetOverride = 0.333f to 0.333f,
+      previousLocked = true,
+    )
+    assertFalse(releasedLock.arTarget.isLocked)
   }
 
   @Test
@@ -239,6 +351,18 @@ class ExampleRobolectricTest {
     assertTrue(abs(leveled.width * 4 - leveled.height * 3) <= 12)
     leveled.recycle()
     source43.recycle()
+
+    // 12MP (4000x3000) under normal tilt MUST NOT shrink to 11MP via saliency margin crop
+    val shot12Mp = Bitmap.createBitmap(4000, 3000, Bitmap.Config.RGB_565)
+    val preserved12Mp = HighResSaliencyCrop.applyHorizonAndGoldenCrop(
+      source = shot12Mp,
+      rollDegrees = 1.2f,
+      subjectCenterNormalized = 0.40f to 0.40f,
+      targetPointNormalized = 0.333f to 0.333f,
+    )
+    assertEquals(12_000_000L, preserved12Mp.width.toLong() * preserved12Mp.height)
+    if (preserved12Mp !== shot12Mp) preserved12Mp.recycle()
+    shot12Mp.recycle()
   }
 
   @Test

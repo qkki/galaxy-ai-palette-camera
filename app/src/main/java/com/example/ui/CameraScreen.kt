@@ -1,8 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -18,7 +20,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +34,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -74,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -97,7 +105,9 @@ import com.example.camera.CameraUiState
 import com.example.camera.CameraViewModel
 import com.example.camera.FilterPreset
 import com.example.camera.FocalLens
+import com.example.camera.ResolutionTier
 import com.example.camera.ToneStyleParams
+import com.example.camera.rememberDeviceOrientationState
 import com.example.composition.CompositionControlStrip
 import com.example.composition.CompositionOverlay
 import com.example.composition.rememberCompositionAssistSession
@@ -134,10 +144,29 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
     hasPermission = granted; permissionAsked = true
   }
 
-  DisposableEffect(lifecycleOwner) {
-    val obs = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) viewModel.pruneDeletedPhotos(context) }
+  // Keep screen awake whenever camera is actively running in foreground, release immediately on pause
+  DisposableEffect(lifecycleOwner, hasPermission, context) {
+    val window = (context as? Activity)?.window
+    val setAwake = { awake: Boolean ->
+      if (awake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    if (hasPermission && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) setAwake(true)
+    val obs = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> {
+          if (hasPermission) setAwake(true)
+          viewModel.pruneDeletedPhotos(context)
+        }
+        Lifecycle.Event.ON_PAUSE -> setAwake(false)
+        else -> Unit
+      }
+    }
     lifecycleOwner.lifecycle.addObserver(obs)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(obs)
+      setAwake(false)
+    }
   }
 
   LaunchedEffect(Unit) { if (!hasPermission) launcher.launch(Manifest.permission.CAMERA) }
@@ -195,6 +224,8 @@ private fun FullScreenCameraWorkspace(
   onOpenAlbum: () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
+  val orientationState = rememberDeviceOrientationState()
+  val animIconRot by animateFloatAsState(orientationState.relativeUiRotationDegrees, spring(stiffness = 400f), label = "iconRot")
   var captureTrigger by remember { mutableIntStateOf(0) }
   var toolbarSwipeAcc by remember { mutableFloatStateOf(0f) }
 
@@ -202,25 +233,41 @@ private fun FullScreenCameraWorkspace(
     isBackCamera = uiState.isBackCamera,
     currentZoomRatio = uiState.currentZoomRatio,
     maxZoomRatio = uiState.maxZoomRatio,
+    surfaceRotation = orientationState.surfaceRotation,
     onAutoPortraitZoom = viewModel::applyAutoPortraitZoom,
     onBestTakeAutoCapture = { if (!uiState.isCapturing) captureTrigger++ },
   )
   val compController = compHandles.controller
   val compState = compController.uiState
 
-  Box(modifier = Modifier.fillMaxSize()) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val isWindowLandscape = maxWidth > maxHeight
+
     CameraViewfinder(
       isBackCamera = uiState.isBackCamera,
+      selectedLens = uiState.selectedLens,
       flashMode = uiState.flashMode,
-      preferHighResMode = uiState.preferHighResMode,
+      resolutionTier = uiState.selectedResolutionTier,
       zoomRatio = uiState.currentZoomRatio,
       isContinuousZoom = uiState.isContinuousZoom,
+      targetRotation = orientationState.surfaceRotation,
       showGrid = uiState.showGrid,
       styleParams = uiState.styleParams,
       captureTrigger = captureTrigger,
       imageAnalysisEnabled = compState.isEnabled,
       analyzerFactory = { compController.acquireAnalyzer { !uiState.isBackCamera } },
-      overlayContent = { if (compState.isEnabled) CompositionOverlay(compState) },
+      overlayContent = {
+        if (compState.isEnabled) {
+          CompositionOverlay(
+            state = compState,
+            uiRotationDegrees = orientationState.relativeUiRotationDegrees,
+            onResetSubjectLock = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              compHandles.resetSubjectLock()
+            },
+          )
+        }
+      },
       onZoomBoundsKnown = viewModel::updateZoomBounds,
       onResolutionBound = viewModel::updateActiveResolution,
       onLiveZoomSync = viewModel::syncLiveZoom,
@@ -238,124 +285,288 @@ private fun FullScreenCameraWorkspace(
       modifier = Modifier.fillMaxSize(),
     )
 
-    Column(
-      modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color(0x99060709), Color.Transparent)))
-        .statusBarsPadding().padding(top = 6.dp, bottom = 14.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Row(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        CompactCircleButton(onClick = viewModel::cycleFlashMode, enabled = uiState.isBackCamera, testTag = "flash_toggle_button") {
-          val (icon, desc) = when (uiState.flashMode) {
-            ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto to stringResource(R.string.cd_flash_auto)
-            ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn to stringResource(R.string.cd_flash_on)
-            else -> Icons.Rounded.FlashOff to stringResource(R.string.cd_flash_off)
+    if (isWindowLandscape) {
+      // Dedicated Pro Landscape Camera Rails (left tools + right shutter/lens deck)
+      LandscapeCameraChrome(
+        uiState = uiState,
+        compState = compState,
+        compHandles = compHandles,
+        viewModel = viewModel,
+        onCaptureClick = { if (!uiState.isCapturing) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); captureTrigger++ } },
+        onOpenAlbum = onOpenAlbum,
+      )
+    } else {
+      // Portrait / Portrait-Locked Workspace (with dynamic icon/badge orientation rotation)
+      Column(
+        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+          .background(Brush.verticalGradient(listOf(Color(0x99060709), Color.Transparent)))
+          .statusBarsPadding().padding(top = 6.dp, bottom = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Row(modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+          CompactCircleButton(onClick = viewModel::cycleFlashMode, enabled = uiState.isBackCamera, testTag = "flash_toggle_button") {
+            val (icon, desc) = when (uiState.flashMode) {
+              ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto to stringResource(R.string.cd_flash_auto)
+              ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn to stringResource(R.string.cd_flash_on)
+              else -> Icons.Rounded.FlashOff to stringResource(R.string.cd_flash_off)
+            }
+            Icon(icon, desc, tint = when { !uiState.isBackCamera -> CameraTextSecondary.copy(alpha = 0.35f); uiState.flashMode == ImageCapture.FLASH_MODE_OFF -> CameraTextPrimary; else -> CameraAmber }, modifier = Modifier.size(19.dp).rotate(animIconRot))
           }
-          Icon(icon, desc, tint = when { !uiState.isBackCamera -> CameraTextSecondary.copy(alpha = 0.35f); uiState.flashMode == ImageCapture.FLASH_MODE_OFF -> CameraTextPrimary; else -> CameraAmber }, modifier = Modifier.size(19.dp))
+
+          TopParameterCapsule(uiState.styleParams, { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.resetStyle() }, Modifier.weight(1f, fill = false).padding(horizontal = 2.dp))
+
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            CompactCircleButton(onClick = viewModel::toggleGrid, testTag = "grid_toggle_button") {
+              Icon(if (uiState.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, stringResource(R.string.cd_toggle_grid), tint = if (uiState.showGrid) CameraAmber else CameraTextPrimary, modifier = Modifier.size(18.dp).rotate(animIconRot))
+            }
+            CompactCircleButton(
+              onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); compHandles.setAiEnabled(!compState.isEnabled) },
+              isHighlighted = compState.isEnabled,
+              testTag = "ai_composition_toggle_button",
+            ) {
+              Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.cd_toggle_ai_composition), tint = if (compState.isEnabled) CameraAmber else CameraTextSecondary, modifier = Modifier.size(18.dp).rotate(animIconRot))
+            }
+          }
         }
 
-        TopParameterCapsule(uiState.styleParams, { haptic.performHapticFeedback(HapticFeedbackType.LongPress); viewModel.resetStyle() }, Modifier.weight(1f, fill = false).padding(horizontal = 2.dp))
+        Spacer(Modifier.height(4.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          CompactCircleButton(onClick = viewModel::toggleGrid, testTag = "grid_toggle_button") {
-            Icon(if (uiState.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, stringResource(R.string.cd_toggle_grid), tint = if (uiState.showGrid) CameraAmber else CameraTextPrimary, modifier = Modifier.size(18.dp))
-          }
-          CompactCircleButton(
-            onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); compHandles.setAiEnabled(!compState.isEnabled) },
-            isHighlighted = compState.isEnabled,
-            testTag = "ai_composition_toggle_button",
-          ) {
-            Icon(Icons.Rounded.AutoAwesome, stringResource(R.string.cd_toggle_ai_composition), tint = if (compState.isEnabled) CameraAmber else CameraTextSecondary, modifier = Modifier.size(18.dp))
-          }
+        TopStatusBadgesRow(uiState, animIconRot) {
+          haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          viewModel.toggleResolutionMenu()
+        }
+
+        AnimatedVisibility(visible = uiState.isResolutionMenuOpen && uiState.canSwitchResolutionTiers, enter = fadeIn() + slideInVertically { -it / 2 }, exit = fadeOut()) {
+          ResolutionTierBar(
+            tiers = uiState.supportedResolutionTiers,
+            selected = uiState.selectedResolutionTier,
+            onSelect = { tier -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.selectResolutionTier(tier) },
+            modifier = Modifier.padding(top = 6.dp),
+          )
         }
       }
 
-      Spacer(Modifier.height(4.dp))
+      Column(
+        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+          .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC060709), Color(0xEA060709))))
+          .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Column(
+          modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().draggable(
+            orientation = Orientation.Vertical,
+            state = rememberDraggableState { d ->
+              toolbarSwipeAcc += d
+              if (toolbarSwipeAcc < -36f && !uiState.isStylePanelExpanded) {
+                toolbarSwipeAcc = 0f; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.setStylePanelExpanded(true)
+              } else if (toolbarSwipeAcc > 36f && uiState.isStylePanelExpanded) {
+                toolbarSwipeAcc = 0f; viewModel.setStylePanelExpanded(false)
+              }
+            },
+            onDragStopped = { toolbarSwipeAcc = 0f },
+          ),
+          horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+          if (compState.isEnabled) {
+            CompositionControlStrip(
+              state = compState,
+              onSelectScheme = { scheme -> compController.notifyManualZoom(); compHandles.selectScheme(scheme) },
+              onToggleAutoLens = { compHandles.setAutoLensEnabled(!compState.autoLensEnabled) },
+              onToggleBestTake = { compHandles.setAutoBestTakeEnabled(!compState.autoBestTakeEnabled) },
+              onToggleVoice = { compHandles.setVoiceEnabled(!compState.isVoiceEnabled) },
+              modifier = Modifier.padding(bottom = 8.dp),
+            )
+          }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(modifier = Modifier.clip(CircleShape).background(Color(0x6608090C)).border(0.5.dp, CameraGlassBorder, CircleShape).padding(horizontal = 12.dp, vertical = 3.dp).testTag("style_category_badge")) {
-          Text(stringResource(uiState.styleParams.preset.categoryRes), style = MaterialTheme.typography.labelMedium, color = CameraTextPrimary.copy(alpha = 0.9f))
+          if (uiState.isBackCamera) {
+            FocalLensBar(uiState.selectedLens, uiState.currentZoomRatio, uiState.minZoomRatio, uiState.maxZoomRatio, animIconRot) {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              compController.notifyManualZoom()
+              compController.notifyLensSwitch(950L)
+              viewModel.selectLens(it)
+            }
+          } else {
+            Box(modifier = Modifier.clip(CircleShape).background(Color(0x88101216)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp)) {
+              Text(stringResource(R.string.label_front_camera), style = MaterialTheme.typography.labelSmall, color = CameraTextPrimary)
+            }
+          }
+          Spacer(Modifier.height(10.dp))
+          SubStyleIndicatorRow(uiState.styleParams.preset, uiState.isStylePanelExpanded, { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.selectPreset(it) }, viewModel::toggleStylePanel)
+          BottomShutterDeck(
+            isCapturing = uiState.isCapturing,
+            isCompositionReady = compState.isOptimalReady,
+            bestTakeProgress = compState.bestTakeProgress,
+            latestThumbnail = uiState.latestPhoto?.thumbnail,
+            sessionCount = uiState.sessionPhotos.size,
+            iconRotation = animIconRot,
+            onCaptureClick = { if (!uiState.isCapturing) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); captureTrigger++ } },
+            onSwitchCameraClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              compController.notifyLensSwitch(1050L)
+              viewModel.toggleCameraFacing()
+            },
+            onThumbnailClick = onOpenAlbum,
+          )
+          SlideOutTonePad(
+            visible = uiState.isStylePanelExpanded,
+            params = uiState.styleParams,
+            onStyleAxisChange = viewModel::updateStyleAxis,
+            onIntensityChange = viewModel::updateIntensity,
+            onCollapse = { viewModel.setStylePanelExpanded(false) },
+          )
         }
-        Box(modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp).testTag("aspect_ratio_badge")) {
-          Text(stringResource(R.string.ratio_badge_3_4), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = CameraTextPrimary)
+      }
+    }
+  }
+}
+
+@Composable
+private fun LandscapeCameraChrome(
+  uiState: CameraUiState,
+  compState: com.example.composition.CompositionUiState,
+  compHandles: com.example.composition.CompositionSessionHandles,
+  viewModel: CameraViewModel,
+  onCaptureClick: () -> Unit,
+  onOpenAlbum: () -> Unit,
+) {
+  val haptic = LocalHapticFeedback.current
+  Box(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    // Left vertical tool rail
+    Column(
+      modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
+      verticalArrangement = Arrangement.SpaceBetween,
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CompactCircleButton(onClick = viewModel::cycleFlashMode, enabled = uiState.isBackCamera, testTag = "flash_toggle_button") {
+          val icon = when (uiState.flashMode) {
+            ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto
+            ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn
+            else -> Icons.Rounded.FlashOff
+          }
+          Icon(icon, null, tint = if (uiState.flashMode == ImageCapture.FLASH_MODE_OFF) CameraTextPrimary else CameraAmber, modifier = Modifier.size(19.dp))
         }
+        CompactCircleButton(onClick = viewModel::toggleGrid, testTag = "grid_toggle_button") {
+          Icon(if (uiState.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, null, tint = if (uiState.showGrid) CameraAmber else CameraTextPrimary, modifier = Modifier.size(18.dp))
+        }
+        CompactCircleButton(onClick = { compHandles.setAiEnabled(!compState.isEnabled) }, isHighlighted = compState.isEnabled, testTag = "ai_composition_toggle_button") {
+          Icon(Icons.Rounded.AutoAwesome, null, tint = if (compState.isEnabled) CameraAmber else CameraTextSecondary, modifier = Modifier.size(18.dp))
+        }
+      }
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val mpLabel = stringResource(R.string.resolution_badge_format, uiState.activeMegapixels)
         Box(
-          modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C))
-            .border(0.6.dp, if (uiState.canToggle12MpAndMax) CameraAmber.copy(alpha = 0.65f) else CameraGlassBorder, CircleShape)
-            .clickable(enabled = uiState.canToggle12MpAndMax) {
+          modifier = Modifier.clip(CircleShape).background(Color(0x99101216)).border(0.75.dp, CameraAmber.copy(alpha = 0.65f), CircleShape)
+            .clickable(enabled = uiState.isBackCamera) {
               haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-              viewModel.toggleHighResMode()
+              if (uiState.canSwitchResolutionTiers) viewModel.toggleHighResMode() else viewModel.toggleResolutionMenu()
             }
-            .padding(horizontal = 10.dp, vertical = 3.dp)
-            .testTag("resolution_badge"),
-        ) {
-          Text(mpLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (uiState.activeMegapixels >= 20) CameraAmber else CameraTextPrimary)
+            .padding(horizontal = 10.dp, vertical = 5.dp).testTag("resolution_badge"),
+        ) { Text(mpLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (uiState.activeMegapixels >= 20) CameraAmber else CameraTextPrimary) }
+        CompactCircleButton(onClick = viewModel::toggleStylePanel, isHighlighted = uiState.isStylePanelExpanded, testTag = "toggle_style_panel_button") {
+          Icon(Icons.Rounded.Tune, null, tint = if (uiState.isStylePanelExpanded) CameraAmber else CameraTextPrimary, modifier = Modifier.size(18.dp))
         }
       }
     }
 
+    // Center-top compact parameter & AI control strip in landscape
     Column(
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC060709), Color(0xEA060709))))
-        .navigationBarsPadding(),
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      TopParameterCapsule(uiState.styleParams, { viewModel.resetStyle() })
+      if (compState.isEnabled) {
+        CompositionControlStrip(
+          state = compState,
+          onSelectScheme = { compHandles.controller.notifyManualZoom(); compHandles.selectScheme(it) },
+          onToggleAutoLens = { compHandles.setAutoLensEnabled(!compState.autoLensEnabled) },
+          onToggleBestTake = { compHandles.setAutoBestTakeEnabled(!compState.autoBestTakeEnabled) },
+          onToggleVoice = { compHandles.setVoiceEnabled(!compState.isVoiceEnabled) },
+        )
+      }
+    }
+
+    // Right vertical shutter & lens rail
+    Column(
+      modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 14.dp, top = 12.dp, bottom = 12.dp),
+      verticalArrangement = Arrangement.SpaceBetween,
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Column(
-        modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth().draggable(
-          orientation = Orientation.Vertical,
-          state = rememberDraggableState { d ->
-            toolbarSwipeAcc += d
-            if (toolbarSwipeAcc < -36f && !uiState.isStylePanelExpanded) {
-              toolbarSwipeAcc = 0f; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.setStylePanelExpanded(true)
-            } else if (toolbarSwipeAcc > 36f && uiState.isStylePanelExpanded) {
-              toolbarSwipeAcc = 0f; viewModel.setStylePanelExpanded(false)
-            }
-          },
-          onDragStopped = { toolbarSwipeAcc = 0f },
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-      ) {
-        if (compState.isEnabled) {
-          CompositionControlStrip(
-            state = compState,
-            onSelectScheme = { scheme -> compController.notifyManualZoom(); compHandles.selectScheme(scheme) },
-            onToggleAutoLens = { compHandles.setAutoLensEnabled(!compState.autoLensEnabled) },
-            onToggleBestTake = { compHandles.setAutoBestTakeEnabled(!compState.autoBestTakeEnabled) },
-            onToggleVoice = { compHandles.setVoiceEnabled(!compState.isVoiceEnabled) },
-            modifier = Modifier.padding(bottom = 8.dp),
-          )
-        }
+      IconButton(onClick = { compHandles.controller.notifyLensSwitch(1050L); viewModel.toggleCameraFacing() }, modifier = Modifier.size(48.dp).clip(CircleShape).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(0.75.dp, CameraGlassBorder, CircleShape).testTag("switch_camera_button")) {
+        Icon(Icons.Rounded.Cameraswitch, stringResource(R.string.cd_switch_camera), tint = CameraTextPrimary, modifier = Modifier.size(22.dp))
+      }
 
-        if (uiState.isBackCamera) {
-          FocalLensBar(uiState.selectedLens, uiState.currentZoomRatio, uiState.minZoomRatio, uiState.maxZoomRatio) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            compController.notifyManualZoom()
-            viewModel.selectLens(it)
-          }
-        } else {
-          Box(modifier = Modifier.clip(CircleShape).background(Color(0x88101216)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            Text(stringResource(R.string.label_front_camera), style = MaterialTheme.typography.labelSmall, color = CameraTextPrimary)
+      if (uiState.isBackCamera) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0x99101216)).border(0.6.dp, CameraGlassBorder, RoundedCornerShape(20.dp)).padding(4.dp)) {
+          FocalLens.entries.forEach { lens ->
+            val supported = lens.ratio >= uiState.minZoomRatio - 0.05f && lens.ratio <= uiState.maxZoomRatio + 0.05f
+            val selected = uiState.selectedLens == lens
+            Box(modifier = Modifier.size(40.dp, 28.dp).clip(CircleShape).background(if (selected) CameraAmber else Color.Transparent).clickable(enabled = supported) { compHandles.controller.notifyManualZoom(); compHandles.controller.notifyLensSwitch(950L); viewModel.selectLens(lens) }.testTag("lens_${lens.label}"), contentAlignment = Alignment.Center) {
+              Text(lens.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = if (selected) CameraBlack else CameraTextPrimary)
+            }
           }
         }
-        Spacer(Modifier.height(10.dp))
-        SubStyleIndicatorRow(uiState.styleParams.preset, uiState.isStylePanelExpanded, { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.selectPreset(it) }, viewModel::toggleStylePanel)
-        BottomShutterDeck(
-          isCapturing = uiState.isCapturing,
-          isCompositionReady = compState.isOptimalReady,
-          latestThumbnail = uiState.latestPhoto?.thumbnail,
-          sessionCount = uiState.sessionPhotos.size,
-          onCaptureClick = { if (!uiState.isCapturing) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); captureTrigger++ } },
-          onSwitchCameraClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); viewModel.toggleCameraFacing() },
-          onThumbnailClick = onOpenAlbum,
-        )
-        SlideOutTonePad(
-          visible = uiState.isStylePanelExpanded,
-          params = uiState.styleParams,
-          onStyleAxisChange = viewModel::updateStyleAxis,
-          onIntensityChange = viewModel::updateIntensity,
-          onCollapse = { viewModel.setStylePanelExpanded(false) },
-        )
+      }
+
+      ShutterButtonRing(uiState.isCapturing, compState.isOptimalReady, compState.bestTakeProgress, onCaptureClick)
+
+      Box(modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(1.dp, CameraGlassBorder, RoundedCornerShape(12.dp)).clickable(onClick = onOpenAlbum).testTag("gallery_thumbnail_button"), contentAlignment = Alignment.Center) {
+        val thumb = uiState.latestPhoto?.thumbnail
+        if (thumb != null && !thumb.isRecycled) Image(thumb.asImageBitmap(), stringResource(R.string.cd_open_last_photo), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.cd_open_last_photo), tint = CameraTextSecondary.copy(alpha = 0.7f), modifier = Modifier.size(20.dp))
+      }
+    }
+
+    Box(modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 360.dp)) {
+      SlideOutTonePad(uiState.isStylePanelExpanded, uiState.styleParams, viewModel::updateStyleAxis, viewModel::updateIntensity, { viewModel.setStylePanelExpanded(false) })
+    }
+  }
+}
+
+@Composable
+private fun TopStatusBadgesRow(uiState: CameraUiState, iconRot: Float, onToggleResMenu: () -> Unit) {
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(modifier = Modifier.clip(CircleShape).background(Color(0x6608090C)).border(0.5.dp, CameraGlassBorder, CircleShape).padding(horizontal = 12.dp, vertical = 3.dp).testTag("style_category_badge")) {
+      Text(stringResource(uiState.styleParams.preset.categoryRes), style = MaterialTheme.typography.labelMedium, color = CameraTextPrimary.copy(alpha = 0.9f))
+    }
+    Box(modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp).testTag("aspect_ratio_badge")) {
+      Text(stringResource(R.string.ratio_badge_3_4), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = CameraTextPrimary)
+    }
+    val mpLabel = stringResource(R.string.resolution_badge_format, uiState.activeMegapixels)
+    Box(
+      modifier = Modifier.clip(CircleShape).background(Color(0x7A08090C))
+        .border(0.6.dp, if (uiState.canSwitchResolutionTiers) CameraAmber.copy(alpha = 0.7f) else CameraGlassBorder, CircleShape)
+        .clickable(enabled = uiState.isBackCamera, onClick = onToggleResMenu)
+        .padding(horizontal = 10.dp, vertical = 3.dp)
+        .testTag("resolution_badge"),
+    ) {
+      Text(mpLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (uiState.activeMegapixels >= 20) CameraAmber else CameraTextPrimary, modifier = Modifier.rotate(iconRot))
+    }
+  }
+}
+
+@Composable
+private fun ResolutionTierBar(
+  tiers: List<ResolutionTier>,
+  selected: ResolutionTier,
+  onSelect: (ResolutionTier) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Row(
+    modifier = modifier.clip(CircleShape).background(Color(0xD9101216)).border(0.75.dp, CameraAmber.copy(alpha = 0.55f), CircleShape).padding(horizontal = 6.dp, vertical = 4.dp).testTag("resolution_tier_bar"),
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    tiers.forEach { tier ->
+      val active = tier == selected
+      Box(
+        modifier = Modifier.clip(CircleShape).background(if (active) CameraAmber else Color.Transparent)
+          .clickable { onSelect(tier) }
+          .padding(horizontal = 10.dp, vertical = 4.dp)
+          .testTag("tier_${tier.label}"),
+      ) {
+        Text(tier.label, style = MaterialTheme.typography.labelSmall, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, color = if (active) CameraBlack else CameraTextPrimary)
       }
     }
   }
@@ -408,21 +619,45 @@ private fun SubStyleIndicatorRow(currentPreset: FilterPreset, isPadOpen: Boolean
 }
 
 @Composable
-private fun FocalLensBar(selectedLens: FocalLens, currentZoomRatio: Float, minZoomRatio: Float, maxZoomRatio: Float, onSelectLens: (FocalLens) -> Unit) {
+private fun FocalLensBar(selectedLens: FocalLens, currentZoomRatio: Float, minZoomRatio: Float, maxZoomRatio: Float, iconRot: Float, onSelectLens: (FocalLens) -> Unit) {
   Row(modifier = Modifier.clip(CircleShape).background(Color(0x99101216)).border(0.6.dp, CameraGlassBorder, CircleShape).padding(horizontal = 5.dp, vertical = 3.dp).testTag("focal_lens_bar"), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
     FocalLens.entries.forEach { lens ->
       val supported = lens.ratio >= minZoomRatio - 0.05f && lens.ratio <= maxZoomRatio + 0.05f
       val selected = selectedLens == lens
       val label = if (selected && abs(currentZoomRatio - lens.ratio) > 0.12f) String.format(Locale.US, "%.1fx", currentZoomRatio) else lens.label
       Box(modifier = Modifier.size(42.dp, 32.dp).clip(CircleShape).background(if (selected) CameraAmber else Color.Transparent).clickable(enabled = supported) { onSelectLens(lens) }.testTag("lens_${lens.label}"), contentAlignment = Alignment.Center) {
-        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = when { selected -> CameraBlack; supported -> CameraTextPrimary; else -> CameraTextSecondary.copy(alpha = 0.35f) })
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = when { selected -> CameraBlack; supported -> CameraTextPrimary; else -> CameraTextSecondary.copy(alpha = 0.35f) }, modifier = Modifier.rotate(iconRot))
       }
     }
   }
 }
 
 @Composable
-private fun BottomShutterDeck(isCapturing: Boolean, isCompositionReady: Boolean, latestThumbnail: Bitmap?, sessionCount: Int, onCaptureClick: () -> Unit, onSwitchCameraClick: () -> Unit, onThumbnailClick: () -> Unit) {
+private fun BottomShutterDeck(isCapturing: Boolean, isCompositionReady: Boolean, bestTakeProgress: Float, latestThumbnail: Bitmap?, sessionCount: Int, iconRotation: Float, onCaptureClick: () -> Unit, onSwitchCameraClick: () -> Unit, onThumbnailClick: () -> Unit) {
+  Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Box(modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(1.dp, CameraGlassBorder, RoundedCornerShape(13.dp)).clickable(onClick = onThumbnailClick).testTag("gallery_thumbnail_button"), contentAlignment = Alignment.Center) {
+      if (latestThumbnail != null && !latestThumbnail.isRecycled) {
+        Image(latestThumbnail.asImageBitmap(), stringResource(R.string.cd_open_last_photo), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().rotate(iconRotation))
+        if (sessionCount > 1) {
+          Box(modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).clip(CircleShape).background(CameraBlack.copy(alpha = 0.72f)).padding(horizontal = 4.dp, vertical = 1.dp)) {
+            Text("$sessionCount", style = MaterialTheme.typography.labelSmall, color = CameraTextPrimary)
+          }
+        }
+      } else {
+        Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.cd_open_last_photo), tint = CameraTextSecondary.copy(alpha = 0.7f), modifier = Modifier.size(21.dp).rotate(iconRotation))
+      }
+    }
+
+    ShutterButtonRing(isCapturing, isCompositionReady, bestTakeProgress, onCaptureClick)
+
+    IconButton(onClick = onSwitchCameraClick, modifier = Modifier.size(50.dp).clip(CircleShape).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(0.75.dp, CameraGlassBorder, CircleShape).testTag("switch_camera_button")) {
+      Icon(Icons.Rounded.Cameraswitch, stringResource(R.string.cd_switch_camera), tint = CameraTextPrimary, modifier = Modifier.size(23.dp).rotate(iconRotation))
+    }
+  }
+}
+
+@Composable
+private fun ShutterButtonRing(isCapturing: Boolean, isCompositionReady: Boolean, bestTakeProgress: Float = 0f, onCaptureClick: () -> Unit) {
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
   val scale by animateFloatAsState(if (pressed) 0.90f else 1f, spring(stiffness = 700f), label = "s")
@@ -433,27 +668,20 @@ private fun BottomShutterDeck(isCapturing: Boolean, isCompositionReady: Boolean,
   } else {
     ringColor = CameraTextPrimary; ringWidthDp = 3.5f
   }
-
-  Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-    Box(modifier = Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(1.dp, CameraGlassBorder, RoundedCornerShape(13.dp)).clickable(onClick = onThumbnailClick).testTag("gallery_thumbnail_button"), contentAlignment = Alignment.Center) {
-      if (latestThumbnail != null && !latestThumbnail.isRecycled) {
-        Image(latestThumbnail.asImageBitmap(), stringResource(R.string.cd_open_last_photo), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (sessionCount > 1) {
-          Box(modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).clip(CircleShape).background(CameraBlack.copy(alpha = 0.72f)).padding(horizontal = 4.dp, vertical = 1.dp)) {
-            Text("$sessionCount", style = MaterialTheme.typography.labelSmall, color = CameraTextPrimary)
-          }
-        }
-      } else {
-        Icon(Icons.Rounded.PhotoLibrary, stringResource(R.string.cd_open_last_photo), tint = CameraTextSecondary.copy(alpha = 0.7f), modifier = Modifier.size(21.dp))
-      }
-    }
-
-    Box(modifier = Modifier.size(76.dp).scale(scale).clip(CircleShape).border(ringWidthDp.dp, ringColor, CircleShape).padding(6.dp).clip(CircleShape).background(if (isCapturing) CameraAmber else CameraTextPrimary).clickable(interactionSource = interaction, indication = null, enabled = !isCapturing, onClick = onCaptureClick).testTag("shutter_button"), contentAlignment = Alignment.Center) {
+  Box(modifier = Modifier.size(76.dp).scale(scale), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxSize().clip(CircleShape).border(ringWidthDp.dp, ringColor, CircleShape).padding(6.dp).clip(CircleShape).background(if (isCapturing) CameraAmber else CameraTextPrimary).clickable(interactionSource = interaction, indication = null, enabled = !isCapturing, onClick = onCaptureClick).testTag("shutter_button"), contentAlignment = Alignment.Center) {
       if (isCapturing) CircularProgressIndicator(color = CameraBlack, strokeWidth = 2.5.dp, modifier = Modifier.size(24.dp))
     }
-
-    IconButton(onClick = onSwitchCameraClick, modifier = Modifier.size(50.dp).clip(CircleShape).background(CameraSurfaceElevated.copy(alpha = 0.85f)).border(0.75.dp, CameraGlassBorder, CircleShape).testTag("switch_camera_button")) {
-      Icon(Icons.Rounded.Cameraswitch, stringResource(R.string.cd_switch_camera), tint = CameraTextPrimary, modifier = Modifier.size(23.dp))
+    if (bestTakeProgress > 0.02f && !isCapturing) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawArc(
+          color = CameraSuccess,
+          startAngle = -90f,
+          sweepAngle = 360f * bestTakeProgress,
+          useCenter = false,
+          style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+        )
+      }
     }
   }
 }

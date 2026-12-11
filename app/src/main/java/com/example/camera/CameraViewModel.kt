@@ -27,10 +27,12 @@ data class CameraUiState(
   val maxZoomRatio: Float = 10.0f,
   val flashMode: Int = ImageCapture.FLASH_MODE_OFF,
   val showGrid: Boolean = false,
-  val preferHighResMode: Boolean = true,
+  val selectedResolutionTier: ResolutionTier = ResolutionTier.MP_24,
+  val supportedResolutionTiers: List<ResolutionTier> = listOf(ResolutionTier.MP_12),
+  val isResolutionMenuOpen: Boolean = false,
   val activeWidth: Int = 4000,
   val activeHeight: Int = 3000,
-  val canToggle12MpAndMax: Boolean = false,
+  val activePhysicalId: String? = null,
   val isCapturing: Boolean = false,
   val isAlbumBusy: Boolean = false,
   val sessionPhotos: List<PhotoProcessor.SavedPhotoItem> = emptyList(),
@@ -39,6 +41,8 @@ data class CameraUiState(
 ) {
   val latestPhoto: PhotoProcessor.SavedPhotoItem? get() = sessionPhotos.lastOrNull()
   val activeMegapixels: Int get() = ((activeWidth.toLong() * activeHeight.toLong()) / 1_000_000.0).roundToInt().coerceAtLeast(1)
+  val preferHighResMode: Boolean get() = selectedResolutionTier != ResolutionTier.MP_12
+  val canSwitchResolutionTiers: Boolean get() = isBackCamera && supportedResolutionTiers.size > 1
   val bestScoreUri: Uri? get() = if (sessionPhotos.size >= 2) sessionPhotos.maxByOrNull { it.aestheticScore }?.uri else null
   val lowScoreCount: Int get() = sessionPhotos.count { it.aestheticScore < LOW_SCORE_THRESHOLD }
 
@@ -67,21 +71,31 @@ class CameraViewModel : ViewModel() {
     _uiState.update { it.copy(styleParams = it.styleParams.copy(intensity = intensity.coerceIn(0f, 100f))) }
 
   fun resetStyle() = _uiState.update { it.copy(styleParams = ToneStyleParams.fromPreset(it.styleParams.preset)) }
-  fun setStylePanelExpanded(expanded: Boolean) = _uiState.update { it.copy(isStylePanelExpanded = expanded) }
-  fun toggleStylePanel() = _uiState.update { it.copy(isStylePanelExpanded = !it.isStylePanelExpanded) }
+  fun setStylePanelExpanded(expanded: Boolean) = _uiState.update { it.copy(isStylePanelExpanded = expanded, isResolutionMenuOpen = false) }
+  fun toggleStylePanel() = _uiState.update { it.copy(isStylePanelExpanded = !it.isStylePanelExpanded, isResolutionMenuOpen = false) }
 
   fun toggleCameraFacing() = _uiState.update {
-    it.copy(isBackCamera = !it.isBackCamera, selectedLens = FocalLens.WIDE, currentZoomRatio = 1.0f, isContinuousZoom = false)
+    it.copy(isBackCamera = !it.isBackCamera, selectedLens = FocalLens.WIDE, currentZoomRatio = 1.0f, isContinuousZoom = false, isResolutionMenuOpen = false)
   }
 
   fun selectLens(lens: FocalLens) = _uiState.update {
-    it.copy(selectedLens = lens, currentZoomRatio = lens.ratio.coerceIn(it.minZoomRatio, it.maxZoomRatio), isContinuousZoom = false)
+    it.copy(
+      selectedLens = lens,
+      currentZoomRatio = lens.ratio.coerceIn(it.minZoomRatio, it.maxZoomRatio),
+      isContinuousZoom = false,
+      isResolutionMenuOpen = false,
+    )
   }
 
   fun applyAutoPortraitZoom(targetRatio: Float) = _uiState.update {
     val clamped = targetRatio.coerceIn(it.minZoomRatio, it.maxZoomRatio)
     val nearest = FocalLens.entries.minByOrNull { l -> abs(l.ratio - clamped) } ?: FocalLens.WIDE
-    it.copy(currentZoomRatio = clamped, selectedLens = nearest, isContinuousZoom = false)
+    val snapToExact = abs(clamped - nearest.ratio) < 0.25f
+    it.copy(
+      currentZoomRatio = if (snapToExact) nearest.ratio else clamped,
+      selectedLens = nearest,
+      isContinuousZoom = !snapToExact,
+    )
   }
 
   fun updateZoomBounds(minZoom: Float, maxZoom: Float) = _uiState.update {
@@ -95,11 +109,54 @@ class CameraViewModel : ViewModel() {
     it.copy(currentZoomRatio = clamped, selectedLens = nearest, isContinuousZoom = true)
   }
 
-  fun updateActiveResolution(w: Int, h: Int, canToggle12MpAndMax: Boolean) =
-    _uiState.update { it.copy(activeWidth = w, activeHeight = h, canToggle12MpAndMax = canToggle12MpAndMax) }
+  fun updateActiveResolution(w: Int, h: Int, supportedTiers: List<ResolutionTier>, physicalId: String? = null) =
+    _uiState.update { s ->
+      val validTiers = supportedTiers.ifEmpty { listOf(ResolutionTier.MP_12) }
+      val resolvedTier = if (s.selectedResolutionTier in validTiers) s.selectedResolutionTier else validTiers.last()
+      s.copy(
+        activeWidth = w,
+        activeHeight = h,
+        supportedResolutionTiers = validTiers,
+        selectedResolutionTier = resolvedTier,
+        activePhysicalId = physicalId,
+      )
+    }
 
-  fun toggleHighResMode() = _uiState.update {
-    if (it.canToggle12MpAndMax) it.copy(preferHighResMode = !it.preferHighResMode) else it
+  fun toggleResolutionMenu() = _uiState.update {
+    when {
+      it.canSwitchResolutionTiers -> it.copy(isResolutionMenuOpen = !it.isResolutionMenuOpen)
+      it.isBackCamera -> it.copy(toastMessageRes = R.string.toast_hal_12mp_cap)
+      else -> it
+    }
+  }
+
+  fun selectResolutionTier(tier: ResolutionTier) = _uiState.update { s ->
+    if (tier !in s.supportedResolutionTiers) return@update s.copy(isResolutionMenuOpen = false)
+    // 200MP requires the 1x primary HP2 sensor on S25 Ultra; switch smoothly to 1x if currently on 3x
+    val adjustedLens = if (tier == ResolutionTier.MP_200 && s.selectedLens == FocalLens.TELE_3X) FocalLens.WIDE else s.selectedLens
+    val adjustedZoom = if (adjustedLens != s.selectedLens) adjustedLens.ratio else s.currentZoomRatio
+    s.copy(
+      selectedResolutionTier = tier,
+      selectedLens = adjustedLens,
+      currentZoomRatio = adjustedZoom,
+      isContinuousZoom = false,
+      isResolutionMenuOpen = false,
+    )
+  }
+
+  fun toggleHighResMode() = _uiState.update { s ->
+    val tiers = s.supportedResolutionTiers
+    if (tiers.size <= 1) return@update s
+    val idx = tiers.indexOf(s.selectedResolutionTier).coerceAtLeast(0)
+    val next = tiers[(idx + 1) % tiers.size]
+    val adjustedLens = if (next == ResolutionTier.MP_200 && s.selectedLens == FocalLens.TELE_3X) FocalLens.WIDE else s.selectedLens
+    s.copy(
+      selectedResolutionTier = next,
+      selectedLens = adjustedLens,
+      currentZoomRatio = if (adjustedLens != s.selectedLens) adjustedLens.ratio else s.currentZoomRatio,
+      isContinuousZoom = false,
+      isResolutionMenuOpen = false,
+    )
   }
 
   fun cycleFlashMode() = _uiState.update {

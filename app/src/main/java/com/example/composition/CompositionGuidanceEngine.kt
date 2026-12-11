@@ -6,8 +6,10 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * 6-DoF AR Reticle calculator, multi-scheme composition planner, portrait/telephoto auto-zoom engine,
- * and live aesthetic scorer.
+ * 6-DoF AR Reticle calculator with:
+ * - World-locked 1:1 visual servoing + Gyroscope angular dead-reckoning
+ * - Committed target anchor (no mid-pan rule-of-thirds flipping)
+ * - Schmitt Trigger Lock Hysteresis (enter <=0.075, exit >0.125) with magnetic snap
  */
 object CompositionGuidanceEngine {
 
@@ -26,30 +28,71 @@ object CompositionGuidanceEngine {
     autoLensEnabled: Boolean = true,
     autoBestTakeEnabled: Boolean = true,
     isVoiceEnabled: Boolean = false,
+    committedTargetOverride: Pair<Float, Float>? = null,
+    gyroOffsetX: Float = 0f,
+    gyroOffsetY: Float = 0f,
+    previousLocked: Boolean = false,
+    isAcquiringScene: Boolean = false,
+    isLensTransitioning: Boolean = false,
   ): CompositionUiState {
     if (!isEnabled) return CompositionUiState(isEnabled = false)
 
-    val plans = buildPlans(tilt.mode, subject, isBackCamera, currentZoomRatio, maxZoomRatio, semanticDirective)
+    if (isLensTransitioning) {
+      return CompositionUiState(
+        isEnabled = true,
+        tilt = tilt,
+        primarySubject = null,
+        arTarget = ArTargetState(isLocked = false),
+        isSubjectLocked = false,
+        isAcquiringScene = false,
+        isLensTransitioning = true,
+        isOptimalReady = false,
+        isBestTakeReady = false,
+        bestTakeProgress = 0f,
+        aestheticScore = 75,
+        selectedScheme = selectedScheme,
+        autoLensEnabled = autoLensEnabled,
+        autoBestTakeEnabled = autoBestTakeEnabled,
+        isVoiceEnabled = isVoiceEnabled,
+      )
+    }
+
+    val plans = buildPlans(tilt.mode, subject, isBackCamera, currentZoomRatio, maxZoomRatio, semanticDirective, committedTargetOverride)
     val resolvedPlan = resolvePlan(plans, selectedScheme)
-    val target = resolvedPlan.targetPoint
+    val clutter = subject?.depthClutter ?: DepthClutterMap(lighting = lighting)
+    val baseTarget = committedTargetOverride ?: resolvedPlan.targetPoint
+    val gradSol = AestheticGradientOptimizer.solveOptimalViewpoint(
+      subject = subject,
+      baseTarget = baseTarget,
+      tilt = tilt,
+      clutter = clutter,
+      directive = semanticDirective,
+      currentZoom = currentZoomRatio,
+      maxZoom = maxZoomRatio,
+    )
+    val target = gradSol.optimalTargetX to gradSol.optimalTargetY
     val targetBox = resolvedPlan.targetBox
     val isPortrait = subject?.scene == CompositionSceneType.PORTRAIT
+    val isLockedSubj = subject?.isSubjectLocked == true
 
-    if (!tilt.isSteady) {
-      val ar = computeArTarget(subject, target, tilt, semanticDirective)
-      val score = computeAestheticScore(tilt, subject, 0.25f, lighting, semanticDirective)
+    // Only interrupt lock for severe shake (>1.65f), preventing single-frame tremor from breaking lock
+    if (!tilt.isSteady && (!previousLocked || tilt.shakeScore >= 1.65f)) {
+      val ar = computeArTarget(subject, tilt, semanticDirective, gradSol, gyroOffsetX, gyroOffsetY, previousLocked = false)
+      val score = computeAestheticScore(tilt, subject, 0.25f, lighting, semanticDirective, gradSol.fieldScore)
       return CompositionUiState(
         isEnabled = true, tilt = tilt, primarySubject = subject, targetPoint = target, targetBox = targetBox,
         arTarget = ar.copy(isLocked = false), semanticDirective = semanticDirective,
-        hint = CompositionHintType.HOLD_STEADY, isPortraitModeActive = isPortrait, suggestedZoomRatio = null,
-        isOptimalReady = false, isBestTakeReady = false, aestheticScore = score, selectedScheme = selectedScheme,
+        hint = CompositionHintType.HOLD_STEADY, isPortraitModeActive = isPortrait,
+        isSubjectLocked = isLockedSubj, isAcquiringScene = false, isLensTransitioning = false,
+        suggestedZoomRatio = null, isOptimalReady = false, isBestTakeReady = false,
+        aestheticScore = score, selectedScheme = selectedScheme,
         availablePlans = plans, activePlan = resolvedPlan, autoLensEnabled = autoLensEnabled,
         autoBestTakeEnabled = autoBestTakeEnabled, isVoiceEnabled = isVoiceEnabled,
       )
     }
 
     if (subject == null) {
-      val ar = computeArTarget(null, target, tilt, semanticDirective)
+      val ar = computeArTarget(null, tilt, semanticDirective, gradSol, 0f, 0f, previousLocked)
       val hint = when {
         tilt.mode == LevelMode.OVERHEAD && !tilt.isLeveled -> CompositionHintType.ALIGN_OVERHEAD
         tilt.mode == LevelMode.HORIZONTAL && abs(tilt.rollDegrees) > 3.2f -> CompositionHintType.LEVEL_HORIZON
@@ -57,11 +100,12 @@ object CompositionGuidanceEngine {
         ar.isLocked -> CompositionHintType.AR_LOCKED
         else -> CompositionHintType.NONE
       }
-      val score = computeAestheticScore(tilt, null, 0.65f, lighting, semanticDirective)
+      val score = computeAestheticScore(tilt, null, 0.65f, lighting, semanticDirective, gradSol.fieldScore)
       return CompositionUiState(
         isEnabled = true, tilt = tilt, primarySubject = null, targetPoint = target, targetBox = targetBox,
         arTarget = ar, semanticDirective = semanticDirective, hint = hint,
-        isPortraitModeActive = false, suggestedZoomRatio = if (autoLensEnabled) semanticDirective.recommendedZoom else null,
+        isPortraitModeActive = false, isSubjectLocked = false, isAcquiringScene = isAcquiringScene,
+        suggestedZoomRatio = if (autoLensEnabled) gradSol.recommendedLensRatio else null,
         isOptimalReady = false, isBestTakeReady = false, aestheticScore = score, selectedScheme = selectedScheme,
         availablePlans = plans, activePlan = resolvedPlan, autoLensEnabled = autoLensEnabled,
         autoBestTakeEnabled = autoBestTakeEnabled, isVoiceEnabled = isVoiceEnabled,
@@ -70,7 +114,7 @@ object CompositionGuidanceEngine {
 
     val box = subject.box
     val schemeZoom = computeSuggestedZoom(selectedScheme, resolvedPlan, isPortrait, isBackCamera, box, currentZoomRatio, maxZoomRatio)
-    val suggestedZoom = if (autoLensEnabled) (semanticDirective.recommendedZoom ?: schemeZoom) else null
+    val suggestedZoom = if (autoLensEnabled) (gradSol.recommendedLensRatio ?: schemeZoom) else null
 
     val minArea = when (resolvedPlan.scheme) {
       CompositionScheme.ENV_WIDE -> 0.010f
@@ -80,18 +124,25 @@ object CompositionGuidanceEngine {
     val maxArea = if (resolvedPlan.scheme == CompositionScheme.ENV_WIDE) 0.45f else 0.78f
     val dx = box.centerX - target.first
     val dy = box.centerY - target.second
-    val ar = computeArTarget(subject, target, tilt, semanticDirective)
+    val ar = computeArTarget(subject, tilt, semanticDirective, gradSol, gyroOffsetX, gyroOffsetY, previousLocked)
 
     val hint = when {
-      suggestedZoom != null && semanticDirective.recommendedZoom != null && suggestedZoom >= 2.8f -> CompositionHintType.TELE_CLEAR_SWITCH
+      suggestedZoom != null && (semanticDirective.recommendedZoom != null || gradSol.recommendedLensRatio != null) && suggestedZoom >= 2.8f ->
+        CompositionHintType.TELE_CLEAR_SWITCH
       suggestedZoom != null -> CompositionHintType.PORTRAIT_ZOOMING
       tilt.mode == LevelMode.OVERHEAD && !tilt.isLeveled -> CompositionHintType.ALIGN_OVERHEAD
       tilt.mode == LevelMode.HORIZONTAL && abs(tilt.rollDegrees) > 3.5f -> CompositionHintType.LEVEL_HORIZON
       semanticDirective.diagnosis == SemanticDiagnosis.HEAD_DISTRACTION && semanticDirective.shiftX < -0.02f -> CompositionHintType.STEP_LEFT_CLEAR
       semanticDirective.diagnosis == SemanticDiagnosis.HEAD_DISTRACTION && semanticDirective.shiftX > 0.02f -> CompositionHintType.STEP_RIGHT_CLEAR
-      semanticDirective.heightHint == HeightDeltaHint.LOWER_20CM && dy > 0.05f -> CompositionHintType.LOWER_ANGLE
+      semanticDirective.heightHint == HeightDeltaHint.LOWER_20CM && dy > 0.06f -> CompositionHintType.LOWER_ANGLE
       box.area < minArea -> CompositionHintType.MOVE_CLOSER
       box.area > maxArea -> CompositionHintType.STEP_BACK
+      ar.isLocked -> when (subject.scene) {
+        CompositionSceneType.PORTRAIT -> CompositionHintType.PORTRAIT_READY
+        CompositionSceneType.PET -> CompositionHintType.PET_READY
+        CompositionSceneType.ARCHITECTURE -> CompositionHintType.ARCH_READY
+        CompositionSceneType.GENERAL -> CompositionHintType.GOOD_COMPOSITION
+      }
       dx < -0.10f -> CompositionHintType.MOVE_LEFT
       dx > 0.10f -> CompositionHintType.MOVE_RIGHT
       dy < -0.12f -> CompositionHintType.MOVE_UP
@@ -104,12 +155,12 @@ object CompositionGuidanceEngine {
       }
     }
 
-    val aligned = box.area in minArea..maxArea && abs(dx) <= 0.11f && abs(dy) <= 0.12f && suggestedZoom == null
-    val optimal = tilt.isSteady && tilt.isLeveled && aligned && ar.isLocked
+    val aligned = box.area in minArea..maxArea && (ar.isLocked || (abs(dx) <= 0.11f && abs(dy) <= 0.12f)) && suggestedZoom == null
+    val optimal = ar.isLocked && aligned && tilt.shakeScore < 1.55f && (tilt.isLeveled || previousLocked)
     val naturalExprOk = !isPortrait || subject.expression?.isNaturalPeak != false
     val bestTake = optimal && autoBestTakeEnabled && naturalExprOk
     val distNorm = (hypot(dx.toDouble(), dy.toDouble()).toFloat() / 0.45f).coerceIn(0f, 1f)
-    val score = computeAestheticScore(tilt, subject, 1f - distNorm, lighting, semanticDirective)
+    val score = computeAestheticScore(tilt, subject, 1f - distNorm, lighting, semanticDirective, gradSol.fieldScore)
 
     return CompositionUiState(
       isEnabled = true,
@@ -121,6 +172,8 @@ object CompositionGuidanceEngine {
       semanticDirective = semanticDirective,
       hint = hint,
       isPortraitModeActive = isPortrait,
+      isSubjectLocked = isLockedSubj,
+      isAcquiringScene = isAcquiringScene,
       suggestedZoomRatio = suggestedZoom,
       isOptimalReady = optimal,
       isBestTakeReady = bestTake,
@@ -135,26 +188,40 @@ object CompositionGuidanceEngine {
   }
 
   /**
-   * Computes 6-DoF AR Reticle offset relative to screen center (0,0 = dead-on target).
-   * Positive offset = target circle sits to the right/bottom; moving phone toward target slides center dot into the circle.
+   * Computes 1:1 world-anchored AR Reticle offset relative to screen center:
+   * - Fuses IBVS visual error (subject - optimalTarget) with live gyroscope angular delta
+   * - Dual-threshold Schmitt Trigger Hysteresis: strict enter (dist <= 0.072, roll <= 3.0 deg),
+   *   wide exit (dist <= 0.145, roll <= 6.5 deg) so hand micro-jitter never flickers lock!
    */
   private fun computeArTarget(
     subject: DetectedSubject?,
-    target: Pair<Float, Float>,
     tilt: SensorTiltState,
     directive: SemanticDirective,
+    gradSol: AestheticGradientOptimizer.GradientSolution,
+    gyroOffsetX: Float,
+    gyroOffsetY: Float,
+    previousLocked: Boolean,
   ): ArTargetState {
     val pitchError = ((tilt.pitchFromVerticalDegrees - if (directive.heightHint == HeightDeltaHint.LOWER_20CM) 4f else 0f) / 48f).coerceIn(-0.18f, 0.18f)
-    val subjDx = if (subject != null) (subject.box.centerX - target.first) else 0f
-    val subjDy = if (subject != null) (subject.box.centerY - target.second) else pitchError
-    val rawX = (subjDx + directive.shiftX - tilt.relShiftX * 0.35f).coerceIn(-0.34f, 0.34f)
-    val rawY = (subjDy + directive.shiftY - tilt.relShiftY * 0.35f).coerceIn(-0.34f, 0.34f)
+    val rawX = if (subject != null) (gradSol.gradientStepX + gyroOffsetX).coerceIn(-0.44f, 0.44f) else gradSol.gradientStepX.coerceIn(-0.34f, 0.34f)
+    val rawY = if (subject != null) (gradSol.gradientStepY + gyroOffsetY).coerceIn(-0.44f, 0.44f) else (pitchError + gradSol.gradientStepY).coerceIn(-0.34f, 0.34f)
     val dist = hypot(rawX.toDouble(), rawY.toDouble()).toFloat()
-    val locked = dist <= 0.068f && tilt.isLeveled && tilt.isSteady
+
+    val enterDist = 0.072f
+    val exitDist = 0.145f
+    val rollCap = if (previousLocked) 6.5f else 3.0f
+    val levelOk = tilt.mode == LevelMode.OVERHEAD || abs(tilt.rollDegrees) <= rollCap
+    val steadyOk = if (previousLocked) tilt.shakeScore < 1.65f else tilt.isSteady
+    val locked = if (previousLocked) {
+      dist <= exitDist && steadyOk && levelOk
+    } else {
+      dist <= enterDist && steadyOk && levelOk
+    }
+
     return ArTargetState(
-      offsetX = rawX,
-      offsetY = rawY,
-      depthRingDelta = directive.depthZ,
+      offsetX = if (locked) 0f else rawX,
+      offsetY = if (locked) 0f else rawY,
+      depthRingDelta = gradSol.depthDelta,
       distanceToLock = dist,
       isLocked = locked,
     )
@@ -167,6 +234,7 @@ object CompositionGuidanceEngine {
     currentZoomRatio: Float,
     maxZoomRatio: Float,
     directive: SemanticDirective = SemanticDirective(),
+    committedTargetOverride: Pair<Float, Float>? = null,
   ): List<CompositionPlan> {
     if (mode == LevelMode.OVERHEAD) {
       return listOf(
@@ -176,7 +244,7 @@ object CompositionGuidanceEngine {
     }
 
     val scene = subject?.scene ?: CompositionSceneType.GENERAL
-    val nearestThird = pickTargetPoint(mode, subject)
+    val nearestThird = committedTargetOverride ?: pickTargetPoint(mode, subject)
     val portraitRecZoom = directive.recommendedZoom ?: if (isBackCamera && subject != null && subject.box.height < 0.30f) {
       val s = (0.42f / subject.box.height.coerceAtLeast(0.09f)).coerceIn(1.1f, 2.5f)
       ((currentZoomRatio * s).coerceIn(1.0f, minOf(3.2f, maxZoomRatio)) * 10f).roundToInt() / 10f
@@ -186,7 +254,7 @@ object CompositionGuidanceEngine {
       CompositionSceneType.PORTRAIT -> listOf(
         CompositionPlan(CompositionScheme.RULE_OF_THIRDS, R.string.comp_scheme_thirds, nearestThird, rectAround(nearestThird.first, nearestThird.second + 0.04f, 0.34f, 0.46f), portraitRecZoom, isRecommended = directive.diagnosis != SemanticDiagnosis.SCENIC_WIDE),
         CompositionPlan(CompositionScheme.HALF_PORTRAIT, R.string.comp_scheme_half_body, 0.5f to 0.36f, rectAround(0.5f, 0.42f, 0.46f, 0.62f), if (isBackCamera) minOf(3.0f, maxZoomRatio) else null, isRecommended = directive.diagnosis == SemanticDiagnosis.CROWDED_BG),
-        CompositionPlan(CompositionScheme.ENV_WIDE, R.string.comp_scheme_env_wide, if ((subject?.box?.centerX ?: 0.5f) < 0.5f) 0.333f to 0.55f else 0.667f to 0.55f, rectAround(if ((subject?.box?.centerX ?: 0.5f) < 0.5f) 0.333f else 0.667f, 0.56f, 0.24f, 0.34f), 1.0f, isRecommended = directive.diagnosis == SemanticDiagnosis.SCENIC_WIDE),
+        CompositionPlan(CompositionScheme.ENV_WIDE, R.string.comp_scheme_env_wide, committedTargetOverride ?: if ((subject?.box?.centerX ?: 0.5f) < 0.5f) 0.333f to 0.55f else 0.667f to 0.55f, rectAround(if ((subject?.box?.centerX ?: 0.5f) < 0.5f) 0.333f else 0.667f, 0.56f, 0.24f, 0.34f), 1.0f, isRecommended = directive.diagnosis == SemanticDiagnosis.SCENIC_WIDE),
         CompositionPlan(CompositionScheme.CENTER_SYMMETRY, R.string.comp_scheme_center, 0.5f to 0.38f, rectAround(0.5f, 0.44f, 0.40f, 0.52f)),
       )
       CompositionSceneType.ARCHITECTURE -> listOf(
@@ -237,6 +305,7 @@ object CompositionGuidanceEngine {
     alignmentQuality: Float,
     lighting: LightingStats,
     directive: SemanticDirective,
+    fieldScore: Int = 80,
   ): Int {
     val levelPts = when {
       tilt.isLeveled -> 25f
@@ -249,7 +318,8 @@ object CompositionGuidanceEngine {
     val contrastBonus = (lighting.lumaContrast * 36f).coerceIn(0f, 8f)
     val clutterPenalty = if (directive.diagnosis == SemanticDiagnosis.HEAD_DISTRACTION || directive.diagnosis == SemanticDiagnosis.CROWDED_BG) 6f else 0f
     val lightPts = (11f - lumaPenalty + contrastBonus).coerceIn(4f, 15f)
-    return (levelPts + steadyPts + alignPts + lightPts - clutterPenalty).roundToInt().coerceIn(45, 99)
+    val base = (levelPts + steadyPts + alignPts + lightPts - clutterPenalty)
+    return ((base * 0.65f + fieldScore * 0.35f)).roundToInt().coerceIn(45, 99)
   }
 
   fun pickTargetPoint(mode: LevelMode, subject: DetectedSubject?): Pair<Float, Float> {

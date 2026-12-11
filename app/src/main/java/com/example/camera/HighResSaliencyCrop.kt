@@ -29,15 +29,17 @@ object HighResSaliencyCrop {
     val h = source.height
     if (w < 400 || h < 400) return source
 
+    val pxCount = w.toLong() * h.toLong()
+    val hasHighResMargin = pxCount >= 18_000_000L
     val clampedRoll = rollDegrees.coerceIn(-7.5f, 7.5f)
-    val needsLevel = abs(clampedRoll) >= 0.7f
-    val dxFrac = if (subjectCenterNormalized != null && targetPointNormalized != null) {
+    val needsLevel = abs(clampedRoll) >= (if (hasHighResMargin) 0.7f else 2.2f)
+    val dxFrac = if (hasHighResMargin && subjectCenterNormalized != null && targetPointNormalized != null) {
       (subjectCenterNormalized.first - targetPointNormalized.first).coerceIn(-0.06f, 0.06f)
     } else 0f
-    val dyFrac = if (subjectCenterNormalized != null && targetPointNormalized != null) {
+    val dyFrac = if (hasHighResMargin && subjectCenterNormalized != null && targetPointNormalized != null) {
       (subjectCenterNormalized.second - targetPointNormalized.second).coerceIn(-0.06f, 0.06f)
     } else 0f
-    val needsSaliencyShift = abs(dxFrac) >= 0.025f || abs(dyFrac) >= 0.025f
+    val needsSaliencyShift = hasHighResMargin && (abs(dxFrac) >= 0.025f || abs(dyFrac) >= 0.025f)
 
     if (!needsLevel && !needsSaliencyShift) return enforceThreeFourRatio(source)
 

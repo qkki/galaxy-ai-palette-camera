@@ -76,6 +76,10 @@
     <string name="cd_toggle_resolution">Switch capture resolution</string>
     <string name="resolution_badge_format">%1$dMP</string>
     <string name="toast_resolution_switched">Resolution: %1$dMP</string>
+    <string name="toast_hal_12mp_cap">OEM Camera2 HAL caps 3rd-party apps at 12MP (50/200MP restricted to stock camera)</string>
+    <string name="comp_status_acquiring">Scanning scene…</string>
+    <string name="comp_status_lens_switching">Stabilizing lens…</string>
+    <string name="comp_status_locked_fmt">Locked · %1$s</string>
 
     <string name="comp_scheme_auto">Smart</string>
     <string name="comp_scheme_thirds">Thirds</string>

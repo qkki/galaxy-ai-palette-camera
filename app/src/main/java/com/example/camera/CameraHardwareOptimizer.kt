@@ -1,7 +1,11 @@
 package com.example.camera
 
+import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.os.Build
 import android.util.Log
 import android.util.Range
@@ -9,6 +13,7 @@ import android.util.Size
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraEffect
@@ -31,122 +36,260 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Hardware-optimized CameraX binder for Samsung Galaxy S25 Ultra:
- * - Queries OutputSizes + HighResolutionOutputSizes (24MP -> 50MP -> 12MP)
- * - Enables PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE and skips Extensions in high-res mode
- * - Keeps ImageAnalysis strictly low-res (640x480) to avoid capture stream conflicts
+ * Hardware-aware CameraX + Camera2Interop binder tailored for multi-lens flagships (Samsung Galaxy S25 Ultra):
+ * - Enumerates logical + physical sub-camera IDs & focal ratios (0.6x UW, 1x 200MP Wide, 3x Tele, 5x Periscope)
+ * - Queries standard, HighResolution, AND SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION (API 31+)
+ * - Supports explicit switching across 12MP / 24MP / 50MP / 200MP with SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION
+ * - Disables VDIS preview stabilization crop by default so 0.6x ultra-wide & 3x/5x physical lenses switch cleanly
  */
 object CameraHardwareOptimizer {
 
   private const val TAG = "CamHardwareOpt"
-  private const val PX_24MP = 24_000_000L
-  private const val PX_50MP = 50_000_000L
-  private const val MIN_HIGH_RES = 20_000_000L
-  private const val MIN_12MP = 10_500_000L
 
-  data class ResolutionProfile(
-    val supports24Mp: Boolean = false,
-    val highestMpSize: Size? = null,
-    val size12Mp: Size? = null,
-    val canToggle12MpAndMax: Boolean = false,
+  data class PhysicalLensSpec(
+    val lens: FocalLens,
+    val physicalId: String?,
+    val isStandaloneId: Boolean,
+    val equivFocalMm: Float,
+    val maxSupportedMp: Int,
+    val maxResSizes: List<Size>,
+    val stdSizes: List<Size>,
+  )
+
+  data class DeviceCameraProfile(
+    val logicalCameraId: String? = null,
+    val lenses: Map<FocalLens, PhysicalLensSpec> = emptyMap(),
+    val supportedTiers: List<ResolutionTier> = listOf(ResolutionTier.MP_12),
+    val allAvailableSizes: List<Size> = emptyList(),
   )
 
   data class BoundResult(
     val camera: Camera,
     val imageCapture: ImageCapture,
+    val imageAnalysis: ImageAnalysis?,
     val activeWidth: Int,
     val activeHeight: Int,
-    val profile: ResolutionProfile,
+    val baseZoomMultiplier: Float,
+    val activePhysicalId: String?,
+    val profile: DeviceCameraProfile,
   )
 
-  private val profileCache = ConcurrentHashMap<Boolean, ResolutionProfile>()
+  private val backProfileCache = ConcurrentHashMap<String, DeviceCameraProfile>()
 
   @OptIn(ExperimentalCamera2Interop::class)
-  fun inspectProfile(info: CameraInfo?, isBack: Boolean): ResolutionProfile {
-    profileCache[isBack]?.let { return it }
-    val sizes = info?.let { cam ->
-      runCatching {
-        val map = Camera2CameraInfo.from(cam).getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val std = map?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
-        val high = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
-        (std + high).distinct()
-      }.getOrNull()
-    }.orEmpty()
+  fun inspectBackHardware(context: Context, fallbackCameraInfo: CameraInfo? = null): DeviceCameraProfile {
+    backProfileCache["back"]?.let { return it }
 
-    val pool = sizes.filter(::isFourThirds).ifEmpty { sizes }
-    val has24 = pool.any { px(it) in 20_000_000L..29_000_000L }
-    val highMax = pool.filter { px(it) >= MIN_HIGH_RES }.maxByOrNull(::px)
-    val s12 = pool.filter { px(it) in MIN_12MP..16_000_000L }.minByOrNull { abs(px(it) - 12_000_000L) }
-      ?: pool.maxByOrNull(::px)
-    val profile = ResolutionProfile(
-      supports24Mp = has24,
-      highestMpSize = highMax,
-      size12Mp = s12,
-      canToggle12MpAndMax = !has24 && highMax != null && s12 != null && px(highMax) > px(s12),
+    val cm = context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    val lensMap = mutableMapOf<FocalLens, PhysicalLensSpec>()
+    val allSizes = LinkedHashSet<Size>()
+    var logicalId: String? = null
+
+    if (cm != null) {
+      runCatching {
+        val backIds = cm.cameraIdList.filter { id ->
+          cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        }
+        logicalId = backIds.firstOrNull { id ->
+          cm.getCameraCharacteristics(id).physicalCameraIds.isNotEmpty()
+        } ?: backIds.firstOrNull()
+
+        val candidates = LinkedHashMap<String, Boolean>() // cameraId -> isStandalone
+        logicalId?.let { lid ->
+          candidates[lid] = true
+          cm.getCameraCharacteristics(lid).physicalCameraIds.forEach { pid ->
+            if (!candidates.containsKey(pid)) candidates[pid] = false
+          }
+        }
+        backIds.forEach { id -> if (!candidates.containsKey(id)) candidates[id] = true }
+
+        data class RawCandidate(
+          val id: String,
+          val standalone: Boolean,
+          val equivMm: Float,
+          val std: List<Size>,
+          val maxRes: List<Size>,
+        )
+
+        val parsed = candidates.mapNotNull { (id, standalone) ->
+          runCatching {
+            val ch = cm.getCameraCharacteristics(id)
+            val std = extractStdSizes(ch)
+            val maxRes = extractMaxResSizes(ch)
+            val focal = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 5f
+            val sensorW = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: 6.4f
+            val equiv35 = (focal * 36f / sensorW.coerceAtLeast(1f)).coerceIn(8f, 300f)
+            RawCandidate(id, standalone, equiv35, std, maxRes)
+          }.getOrNull()
+        }
+
+        // Identify primary 1x wide reference (~22-27mm equiv, or logical default camera)
+        val logicalEntry = parsed.firstOrNull { it.id == logicalId }
+        val wideRef = parsed.filter { it.equivMm in 19f..30f }
+          .maxByOrNull { c -> (c.std + c.maxRes).maxOfOrNull(::px) ?: 0L }
+          ?: logicalEntry
+        val refMm = (wideRef?.equivMm ?: 24f).coerceIn(18f, 32f)
+
+        for (c in parsed) {
+          allSizes.addAll(c.std)
+          allSizes.addAll(c.maxRes)
+          val ratio = c.equivMm / refMm
+          val bucket = when {
+            ratio < 0.78f -> FocalLens.ULTRA_WIDE
+            ratio in 0.78f..1.65f -> FocalLens.WIDE
+            ratio in 2.2f..3.9f -> FocalLens.TELE_3X
+            ratio >= 3.95f -> FocalLens.TELE_5X
+            else -> null
+          } ?: continue
+
+          val combined = (c.std + c.maxRes).distinct()
+          val maxMp = ((combined.maxOfOrNull(::px) ?: 12_000_000L) / 1_000_000.0).roundToInt()
+          val existing = lensMap[bucket]
+          // Prefer true physical sub-camera ID or higher MP sensor for that focal bucket
+          if (existing == null || (!c.standalone && existing.isStandaloneId) || maxMp > existing.maxSupportedMp) {
+            lensMap[bucket] = PhysicalLensSpec(
+              lens = bucket,
+              physicalId = c.id,
+              isStandaloneId = c.standalone,
+              equivFocalMm = c.equivMm,
+              maxSupportedMp = maxMp,
+              maxResSizes = c.maxRes,
+              stdSizes = c.std,
+            )
+          }
+        }
+      }.onFailure { Log.w(TAG, "Hardware inspect warn", it) }
+    }
+
+    // Also include Camera2CameraInfo sizes from the bound CameraInfo if CameraManager had fewer
+    fallbackCameraInfo?.let { cam ->
+      runCatching {
+        val ch = Camera2CameraInfo.from(cam).let { c2 ->
+          val map = c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+          val std = map?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+          val high = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+          val maxRes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+              ?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+          } else emptyList()
+          allSizes.addAll(std); allSizes.addAll(high); allSizes.addAll(maxRes)
+        }
+      }
+    }
+
+    val tierList = detectSupportedTiers(allSizes.toList())
+    val profile = DeviceCameraProfile(
+      logicalCameraId = logicalId,
+      lenses = lensMap,
+      supportedTiers = tierList,
+      allAvailableSizes = allSizes.toList(),
     )
-    if (pool.isNotEmpty()) profileCache[isBack] = profile
+    if (allSizes.isNotEmpty()) backProfileCache["back"] = profile
     return profile
   }
 
-  fun rankSizesForCapture(sizes: List<Size>, preferHighRes: Boolean): List<Size> {
+  private fun extractStdSizes(ch: CameraCharacteristics): List<Size> {
+    val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return emptyList()
+    val std = map.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+    val high = map.getHighResolutionOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+    return (std + high).distinct()
+  }
+
+  private fun extractMaxResSizes(ch: CameraCharacteristics): List<Size> {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return emptyList()
+    val caps = ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
+    val supportsUltraHigh = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR)
+    val maxMap = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)
+    val sizes = maxMap?.getOutputSizes(ImageFormat.JPEG)?.toList().orEmpty()
+    return if (supportsUltraHigh || sizes.isNotEmpty()) sizes else emptyList()
+  }
+
+  fun detectSupportedTiers(sizes: List<Size>): List<ResolutionTier> {
+    if (sizes.isEmpty()) return listOf(ResolutionTier.MP_12)
+    val fourThirds = sizes.filter(::isFourThirds).ifEmpty { sizes }
+    val tiers = mutableListOf(ResolutionTier.MP_12)
+    if (fourThirds.any { px(it) in ResolutionTier.MP_24.minPx..ResolutionTier.MP_24.maxPx }) {
+      tiers.add(ResolutionTier.MP_24)
+    }
+    if (fourThirds.any { px(it) in ResolutionTier.MP_50.minPx..ResolutionTier.MP_50.maxPx }) {
+      tiers.add(ResolutionTier.MP_50)
+    }
+    if (fourThirds.any { px(it) in ResolutionTier.MP_200.minPx..ResolutionTier.MP_200.maxPx }) {
+      tiers.add(ResolutionTier.MP_200)
+    }
+    // If device exposes a max >20MP outside exact buckets (e.g. 48MP / 108MP), map to closest tier
+    val maxPx = fourThirds.maxOfOrNull(::px) ?: 0L
+    if (maxPx >= 36_000_000L && ResolutionTier.MP_50 !in tiers) tiers.add(ResolutionTier.MP_50)
+    if (maxPx >= 150_000_000L && ResolutionTier.MP_200 !in tiers) tiers.add(ResolutionTier.MP_200)
+    return tiers.sortedBy { it.targetMp }
+  }
+
+  fun rankSizesForTier(sizes: List<Size>, tier: ResolutionTier): List<Size> {
     if (sizes.isEmpty()) return sizes
     val pool = sizes.filter(::isFourThirds).ifEmpty { sizes }
+    val targetPx = tier.targetMp.toLong() * 1_000_000L
+
     val ranked = pool.sortedWith(
       compareBy<Size>(
         { s ->
           val p = px(s)
-          if (!preferHighRes) {
-            when {
-              p in MIN_12MP..16_000_000L -> 0
-              p >= MIN_HIGH_RES -> 1
-              else -> 2
-            }
-          } else {
-            when {
-              p in 20_000_000L..29_000_000L -> 0 // 24MP priority
-              p in 45_000_000L..56_000_000L -> 1 // 50MP secondary
-              p >= MIN_HIGH_RES -> 2             // Any other >=20MP
-              p >= MIN_12MP -> 3                 // 12MP fallback
-              else -> 4
-            }
-          }
-        },
-        { s ->
-          val p = px(s)
           when {
-            !preferHighRes && p in MIN_12MP..16_000_000L -> abs(p - 12_000_000L)
-            preferHighRes && p in 20_000_000L..29_000_000L -> abs(p - PX_24MP)
-            preferHighRes && p in 45_000_000L..56_000_000L -> abs(p - PX_50MP)
-            else -> -p
+            p in tier.minPx..tier.maxPx -> 0
+            tier == ResolutionTier.MP_200 && p >= 100_000_000L -> 1
+            tier == ResolutionTier.MP_50 && p in 35_000_000L..70_000_000L -> 1
+            tier == ResolutionTier.MP_24 && p in 18_500_000L..34_000_000L -> 1
+            tier == ResolutionTier.MP_12 && p in 11_800_000L..18_000_000L -> 1
+            p >= 11_800_000L -> 2
+            p >= 10_000_000L -> 3
+            else -> 4
           }
         },
+        { s -> if (tier == ResolutionTier.MP_12) -px(s) else abs(px(s) - targetPx) },
       )
     )
     return (ranked + sizes).distinct()
   }
 
+  /** Backward-compatible overload used by unit tests & simple callers. */
+  fun rankSizesForCapture(sizes: List<Size>, preferHighRes: Boolean): List<Size> {
+    if (!preferHighRes) return rankSizesForTier(sizes, ResolutionTier.MP_12)
+    val pool = sizes.filter(::isFourThirds).ifEmpty { sizes }
+    val has24 = pool.any { px(it) in ResolutionTier.MP_24.minPx..ResolutionTier.MP_24.maxPx }
+    val has50 = pool.any { px(it) in ResolutionTier.MP_50.minPx..ResolutionTier.MP_50.maxPx }
+    val has200 = pool.any { px(it) in ResolutionTier.MP_200.minPx..ResolutionTier.MP_200.maxPx }
+    val tier = when {
+      has24 -> ResolutionTier.MP_24
+      has50 -> ResolutionTier.MP_50
+      has200 -> ResolutionTier.MP_200
+      else -> ResolutionTier.MP_12
+    }
+    return rankSizesForTier(sizes, tier)
+  }
+
   fun buildCaptureResolutionSelector(
-    cameraInfo: CameraInfo?,
-    preferHighRes: Boolean = true,
-    isBack: Boolean = true,
+    tier: ResolutionTier,
+    extraPreferredSizes: List<Size> = emptyList(),
   ): ResolutionSelector {
-    val profile = inspectProfile(cameraInfo, isBack)
-    val target = if (preferHighRes) (profile.highestMpSize ?: profile.size12Mp) else profile.size12Mp
-    val strategy =
-      if (target != null && !preferHighRes) {
-        ResolutionStrategy(target, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
-      } else {
-        ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
-      }
+    val exactTarget = rankSizesForTier(extraPreferredSizes, tier).firstOrNull()
+    val strategy = if (exactTarget != null) {
+      ResolutionStrategy(exactTarget, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+    } else if (tier.targetMp >= 24) {
+      ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+    } else {
+      ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+    }
 
     return ResolutionSelector.Builder()
       .setAllowedResolutionMode(
-        if (preferHighRes) ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
+        if (tier != ResolutionTier.MP_12) ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
         else ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION
       )
       .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
       .setResolutionStrategy(strategy)
-      .setResolutionFilter(ResolutionFilter { supported, _ -> rankSizesForCapture(supported, preferHighRes) })
+      .setResolutionFilter(ResolutionFilter { supported, _ ->
+        val merged = (extraPreferredSizes + supported).distinct()
+        rankSizesForTier(merged, tier)
+      })
       .build()
   }
 
@@ -164,94 +307,178 @@ object CameraHardwareOptimizer {
       .build()
       .also { it.setAnalyzer(executor, analyzer) }
 
+  @OptIn(ExperimentalCamera2Interop::class)
   fun bindSafely(
+    context: Context,
     provider: ProcessCameraProvider,
     lifecycleOwner: LifecycleOwner,
     previewView: PreviewView,
     isBackCamera: Boolean,
+    selectedLens: FocalLens,
+    isContinuousZoom: Boolean,
     flashMode: Int,
-    preferHighRes: Boolean,
+    resolutionTier: ResolutionTier,
+    targetRotation: Int,
     glProcessor: GlToneSurfaceProcessor,
     imageAnalysis: ImageAnalysis? = null,
   ): BoundResult {
-    val selector = if (isBackCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
-    val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
-    val info = runCatching { provider.getCameraInfo(selector) }.getOrNull()
-    val profile = inspectProfile(info, isBackCamera)
-    val expectHighRes = preferHighRes && isBackCamera && profile.highestMpSize != null
+    val logicalSelector = if (isBackCamera) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+    val logicalInfo = runCatching { provider.getCameraInfo(logicalSelector) }.getOrNull()
+    val profile = if (isBackCamera) inspectBackHardware(context, logicalInfo) else DeviceCameraProfile()
 
-    val previewRes =
-      ResolutionSelector.Builder()
-        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-        .setResolutionStrategy(ResolutionStrategy(Size(1440, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
-        .build()
-    val captureRes = buildCaptureResolutionSelector(info, preferHighRes, isBackCamera)
+    val physSpec = if (isBackCamera) profile.lenses[selectedLens] else null
+    // Keep logical Multi-Camera bound cleanly so 0.6x/1x/3x/5x switches happen via HAL zoom with ZERO black screen!
+    // Only pin a physical sub-camera if user explicitly selected 50MP/200MP AND hardware actually exposes MAXIMUM_RESOLUTION sizes.
+    val wantPhysicalPin = isBackCamera && resolutionTier.requiresMaxResMode && physSpec != null &&
+      !physSpec.isStandaloneId && physSpec.physicalId != null &&
+      physSpec.maxResSizes.any { px(it) >= resolutionTier.minPx }
 
-    val stab = info?.let { runCatching { Preview.getPreviewCapabilities(it).isStabilizationSupported }.getOrNull() } == true
-    val fps = info?.supportedFrameRateRanges?.filter { it.upper >= 30 && it.lower <= 30 }?.maxByOrNull { it.upper * 100 - it.lower }
-    val ultraHdr = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-      info?.let {
+    val physicalSelector = if (wantPhysicalPin && profile.logicalCameraId != null) {
+      runCatching {
+        CameraSelector.Builder()
+          .addCameraFilter { infos ->
+            val match = infos.filter { runCatching { Camera2CameraInfo.from(it).cameraId == profile.logicalCameraId }.getOrDefault(false) }
+            match.ifEmpty { infos }
+          }
+          .setPhysicalCameraId(physSpec.physicalId)
+          .build()
+      }.getOrNull()
+    } else null
+
+    val effectiveTier = adaptTierForLens(resolutionTier, isBackCamera, selectedLens, physSpec)
+    val lensSizes = if (wantPhysicalPin) {
+      (physSpec.maxResSizes + physSpec.stdSizes).distinct()
+    } else {
+      profile.allAvailableSizes
+    }
+
+    val previewRes = ResolutionSelector.Builder()
+      .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+      .setResolutionStrategy(ResolutionStrategy(Size(1440, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+      .build()
+
+    val ultraHdrSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+      effectiveTier.targetMp <= 50 &&
+      logicalInfo?.let {
         runCatching { ImageCapture.getImageCaptureCapabilities(it).supportedOutputFormats.contains(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR) }.getOrNull()
       } == true
 
-    // Skip Extensions entirely in high-res mode to prevent vendor stream conflicts / 12MP cap
-    val attempts = listOf(
-      Attempt(stab, fps, ultraHdr, minPx = if (expectHighRes) MIN_HIGH_RES else MIN_12MP),
-      Attempt(false, null, ultraHdr, minPx = if (expectHighRes) MIN_HIGH_RES else MIN_12MP),
-      Attempt(false, null, false, minPx = if (expectHighRes) MIN_HIGH_RES else MIN_12MP),
-      Attempt(false, null, false, minPx = MIN_12MP),
-      Attempt(false, null, false, minPx = 0L),
-    )
+    val maxResModeNeeded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+      effectiveTier.requiresMaxResMode &&
+      (lensSizes.any { px(it) >= effectiveTier.minPx })
+
+    val candidates = buildList {
+      if (physicalSelector != null && maxResModeNeeded) {
+        add(BindAttempt(physicalSelector, physSpec!!.lens.ratio, physSpec.physicalId, effectiveTier, maxResPixelMode = true, ultraHdr = false, includeAnalysis = true))
+        add(BindAttempt(physicalSelector, physSpec.lens.ratio, physSpec.physicalId, effectiveTier, maxResPixelMode = true, ultraHdr = false, includeAnalysis = false))
+      }
+      // Prefer full >=12MP standard JPEG or non-shrinking Ultra HDR on logical multi-camera (seamless 0.6x/1x/3x/5x zoom!)
+      if (ultraHdrSupported) {
+        add(BindAttempt(logicalSelector, 1.0f, null, effectiveTier, maxResModeNeeded, ultraHdr = true, includeAnalysis = true))
+      }
+      add(BindAttempt(logicalSelector, 1.0f, null, effectiveTier, maxResModeNeeded, ultraHdr = false, includeAnalysis = true))
+      if (maxResModeNeeded) {
+        add(BindAttempt(logicalSelector, 1.0f, null, effectiveTier, maxResPixelMode = true, ultraHdr = false, includeAnalysis = false))
+      }
+      add(BindAttempt(logicalSelector, 1.0f, null, ResolutionTier.MP_12, maxResPixelMode = false, ultraHdr = false, includeAnalysis = true))
+    }
 
     var lastErr: Throwable? = null
-    for (cfg in attempts) {
+    for (cfg in candidates) {
       try {
-        val preview = Preview.Builder()
+        val previewBuilder = Preview.Builder()
           .setResolutionSelector(previewRes)
-          .setTargetRotation(rotation)
-          .apply {
-            if (cfg.stab) setPreviewStabilizationEnabled(true)
-            cfg.fps?.let { setTargetFrameRate(it) }
-          }
-          .build()
-          .also { it.surfaceProvider = previewView.surfaceProvider }
+          .setTargetRotation(targetRotation)
 
-        val imageCapture = ImageCapture.Builder()
-          .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-          .setJpegQuality(95)
-          .setFlashMode(flashMode)
-          .setTargetRotation(rotation)
-          .setResolutionSelector(captureRes)
-          .apply {
-            if (cfg.ultraHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-              setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
-            }
+        // IMPORTANT: Keep VDIS preview stabilization OFF on back cameras so 0.6x/3x/5x physical lenses are never locked out;
+        // rely on optical OIS + high quality distortion correction instead.
+        Camera2Interop.Extender(previewBuilder).apply {
+          setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            setCaptureRequestOption(CaptureRequest.DISTORTION_CORRECTION_MODE, CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY)
           }
-          .build()
+        }
+        val preview = previewBuilder.build().also { it.surfaceProvider = previewView.surfaceProvider }
+
+        val captureBuilder = ImageCapture.Builder()
+          .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+          .setJpegQuality(96)
+          .setFlashMode(flashMode)
+          .setTargetRotation(targetRotation)
+          .setResolutionSelector(buildCaptureResolutionSelector(cfg.tier, lensSizes))
+
+        if (cfg.ultraHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          captureBuilder.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR)
+        }
+        Camera2Interop.Extender(captureBuilder).apply {
+          setCaptureRequestOption(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
+          if (cfg.maxResPixelMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setCaptureRequestOption(CaptureRequest.SENSOR_PIXEL_MODE, CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION)
+          }
+        }
+        val imageCapture = captureBuilder.build()
 
         val effect = object : CameraEffect(PREVIEW, glProcessor.glExecutor, glProcessor, { e -> Log.e(TAG, "Effect err", e) }) {}
+        val activeAnalysis = if (cfg.includeAnalysis) imageAnalysis else null
         val group = UseCaseGroup.Builder()
           .addUseCase(preview)
           .addUseCase(imageCapture)
           .addEffect(effect)
-          .apply { if (imageAnalysis != null) addUseCase(imageAnalysis) }
+          .apply { if (activeAnalysis != null) addUseCase(activeAnalysis) }
           .build()
 
         provider.unbindAll()
-        val camera = provider.bindToLifecycle(lifecycleOwner, selector, group)
+        val camera = provider.bindToLifecycle(lifecycleOwner, cfg.selector, group)
         val res = imageCapture.resolutionInfo?.resolution
         val actualPx = res?.let(::px) ?: 0L
-        if (isBackCamera && cfg.minPx > 0L && actualPx in 1L until cfg.minPx) {
-          Log.w(TAG, "Capture ${res?.width}x${res?.height} < ${cfg.minPx}px, shedding limiting features")
+
+        // Reject attempts that downgrade resolution below 12MP when standard JPEG can achieve >= 12MP (fixes Ultra HDR 11MP cap!)
+        if (isBackCamera && cfg.tier.targetMp >= 24 && actualPx in 1L until 18_000_000L && cfg != candidates.last()) {
+          Log.w(TAG, "Attempt tier=${cfg.tier} resolved only ${res?.width}x${res?.height}, trying next binding path")
           continue
         }
-        Log.i(TAG, "Bound JPEG=${res?.width}x${res?.height} (~${(actualPx / 1_000_000.0).roundToInt()}MP)")
-        return BoundResult(camera, imageCapture, res?.width ?: 4000, res?.height ?: 3000, profile)
+        if (isBackCamera && cfg.ultraHdr && actualPx in 1L until 11_900_000L && cfg != candidates.last()) {
+          Log.w(TAG, "UltraHDR capped JPEG to ${res?.width}x${res?.height} (<12MP), falling back to standard >=12MP JPEG")
+          continue
+        }
+
+        Log.i(
+          TAG,
+          "Bound phys=${cfg.physicalId ?: "logical"} baseZoom=${cfg.baseZoom} JPEG=${res?.width}x${res?.height} (~${(actualPx / 1_000_000.0).roundToInt()}MP)",
+        )
+        return BoundResult(
+          camera = camera,
+          imageCapture = imageCapture,
+          imageAnalysis = activeAnalysis,
+          activeWidth = res?.width ?: 4000,
+          activeHeight = res?.height ?: 3000,
+          baseZoomMultiplier = cfg.baseZoom,
+          activePhysicalId = cfg.physicalId,
+          profile = profile,
+        )
       } catch (t: Throwable) {
         lastErr = t
+        Log.w(TAG, "Bind attempt failed (phys=${cfg.physicalId}, tier=${cfg.tier}): ${t.message}")
       }
     }
     throw lastErr ?: IllegalStateException("Unable to bind CameraX")
+  }
+
+  private fun adaptTierForLens(
+    requested: ResolutionTier,
+    isBack: Boolean,
+    lens: FocalLens,
+    spec: PhysicalLensSpec?,
+  ): ResolutionTier {
+    if (!isBack) return ResolutionTier.MP_12
+    val maxLensMp = spec?.maxSupportedMp ?: return requested
+    // S25 Ultra 3x telephoto is natively 10-12MP: never cap out 3x lens with a 50MP/200MP requirement
+    if (lens == FocalLens.TELE_3X && maxLensMp < 20) return ResolutionTier.MP_12
+    return when {
+      requested == ResolutionTier.MP_200 && maxLensMp < 150 -> if (maxLensMp >= 44) ResolutionTier.MP_50 else ResolutionTier.MP_12
+      requested == ResolutionTier.MP_50 && maxLensMp < 40 -> if (maxLensMp >= 20) ResolutionTier.MP_24 else ResolutionTier.MP_12
+      else -> requested
+    }
   }
 
   private fun isFourThirds(s: Size): Boolean {
@@ -261,5 +488,13 @@ object CameraHardwareOptimizer {
 
   private fun px(s: Size): Long = s.width.toLong() * s.height.toLong()
 
-  private data class Attempt(val stab: Boolean, val fps: Range<Int>?, val ultraHdr: Boolean, val minPx: Long)
+  private data class BindAttempt(
+    val selector: CameraSelector,
+    val baseZoom: Float,
+    val physicalId: String?,
+    val tier: ResolutionTier,
+    val maxResPixelMode: Boolean,
+    val ultraHdr: Boolean,
+    val includeAnalysis: Boolean,
+  )
 }

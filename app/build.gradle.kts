@@ -13,8 +13,8 @@ android {
     applicationId = "com.aistudio.tonecam.s25ulx"
     minSdk = 26
     targetSdk = 36
-    versionCode = 9
-    versionName = "9.0"
+    versionCode = 14
+    versionName = "14.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
