@@ -141,5 +141,31 @@ class ExampleRobolectricTest {
     assertNull(readyState.suggestedZoomRatio)
     assertTrue(readyState.isOptimalReady)
     assertEquals(CompositionHintType.PORTRAIT_READY, readyState.hint)
+    assertTrue(readyState.availablePlans.size >= 4)
+    assertTrue(readyState.aestheticScore >= 85)
+  }
+
+  @Test
+  fun `multi-scheme selection, voice preference, and ai retouch work properly`() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    assertFalse(CompositionPreferences.isVoiceEnabledFlow(context).first())
+    CompositionPreferences.setVoiceEnabled(context, true)
+    assertTrue(CompositionPreferences.isVoiceEnabledFlow(context).first())
+    CompositionPreferences.setVoiceEnabled(context, false)
+
+    CompositionPreferences.setSelectedScheme(context, com.example.composition.CompositionScheme.HALF_PORTRAIT)
+    assertEquals(com.example.composition.CompositionScheme.HALF_PORTRAIT, CompositionPreferences.selectedSchemeFlow(context).first())
+    CompositionPreferences.setSelectedScheme(context, com.example.composition.CompositionScheme.AUTO_SMART)
+
+    val bmp = android.graphics.Bitmap.createBitmap(80, 80, android.graphics.Bitmap.Config.ARGB_8888).apply {
+      eraseColor(android.graphics.Color.rgb(128, 128, 128))
+    }
+    val score = com.example.camera.AiRetouchEngine.scoreThumbnailAesthetics(bmp, 90)
+    assertTrue(score in 50..99)
+    val retouched = com.example.camera.AiRetouchEngine.renderRetouch(bmp, com.example.camera.RetouchStyle.SUBJECT_FOCUS_BLUR)
+    assertEquals(80, retouched.width)
+    assertEquals(80, retouched.height)
+    retouched.recycle()
+    bmp.recycle()
   }
 }

@@ -1,6 +1,7 @@
 package com.example.composition
 
 import android.graphics.Rect
+import android.media.Image
 import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
@@ -18,11 +19,12 @@ import com.google.mlkit.vision.objects.DetectedObject
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.sqrt
 
-/** Lightweight <=15fps ML Kit analyzer with EMA smoothing and anti-flicker hysteresis. */
+/** Lightweight <=15fps ML Kit analyzer with EMA smoothing, anti-flicker hysteresis, and fast Y-luma sampling. */
 class AiCompositionAnalyzer(
   private val isFrontCameraProvider: () -> Boolean,
-  private val onSubjectUpdated: (DetectedSubject?) -> Unit,
+  private val onSubjectUpdated: (DetectedSubject?, LightingStats) -> Unit,
 ) : ImageAnalysis.Analyzer {
 
   private val faceDetector = FaceDetection.getClient(
@@ -58,6 +60,7 @@ class AiCompositionAnalyzer(
 
     lastAnalyzeMs = now
     frameCounter++
+    val lighting = sampleLumaStats(mediaImage)
     val rotation = imageProxy.imageInfo.rotationDegrees
     val uprightW = if (rotation % 180 == 90) imageProxy.height else imageProxy.width
     val uprightH = if (rotation % 180 == 90) imageProxy.width else imageProxy.height
@@ -77,6 +80,7 @@ class AiCompositionAnalyzer(
             uprightW = uprightW,
             uprightH = uprightH,
             mirrorX = isFrontCameraProvider(),
+            lighting = lighting,
             nowMs = SystemClock.elapsedRealtime(),
           )
         }
@@ -87,6 +91,42 @@ class AiCompositionAnalyzer(
     }
   }
 
+  private fun sampleLumaStats(image: Image): LightingStats {
+    return runCatching {
+      val plane = image.planes.firstOrNull() ?: return LightingStats()
+      val buf = plane.buffer
+      val rowStride = plane.rowStride
+      val pxStride = plane.pixelStride
+      val w = image.width.coerceAtLeast(1)
+      val h = image.height.coerceAtLeast(1)
+      var sum = 0.0
+      var sumSq = 0.0
+      var count = 0
+      val stepX = (w / 8).coerceAtLeast(1)
+      val stepY = (h / 6).coerceAtLeast(1)
+      var y = stepY / 2
+      while (y < h) {
+        val rowBase = y * rowStride
+        var x = stepX / 2
+        while (x < w) {
+          val idx = rowBase + x * pxStride
+          if (idx in 0 until buf.limit()) {
+            val luma = (buf.get(idx).toInt() and 0xFF) / 255f
+            sum += luma
+            sumSq += luma * luma
+            count++
+          }
+          x += stepX
+        }
+        y += stepY
+      }
+      if (count == 0) return LightingStats()
+      val mean = (sum / count).toFloat().coerceIn(0f, 1f)
+      val variance = ((sumSq / count) - mean * mean).coerceAtLeast(0.0)
+      LightingStats(mean, sqrt(variance).toFloat().coerceIn(0f, 0.5f))
+    }.getOrDefault(LightingStats())
+  }
+
   private fun processDetections(
     faces: List<Face>,
     objects: List<DetectedObject>,
@@ -94,6 +134,7 @@ class AiCompositionAnalyzer(
     uprightW: Int,
     uprightH: Int,
     mirrorX: Boolean,
+    lighting: LightingStats,
     nowMs: Long,
   ) {
     if (labels != null) {
@@ -140,11 +181,11 @@ class AiCompositionAnalyzer(
         NormalizedRect(p.left * (1f - a) + rawBox.left * a, p.top * (1f - a) + rawBox.top * a, p.right * (1f - a) + rawBox.right * a, p.bottom * (1f - a) + rawBox.bottom * a)
       } ?: rawBox
       smoothedBox = next; lastValidDetectMs = nowMs
-      onSubjectUpdated(DetectedSubject(next, stableScene, conf, fd))
+      onSubjectUpdated(DetectedSubject(next, stableScene, conf, fd, lighting), lighting)
     } else if (smoothedBox != null && nowMs - lastValidDetectMs < 380L) {
-      onSubjectUpdated(DetectedSubject(smoothedBox!!, stableScene, 0.6f, fd))
+      onSubjectUpdated(DetectedSubject(smoothedBox!!, stableScene, 0.6f, fd, lighting), lighting)
     } else {
-      smoothedBox = null; onSubjectUpdated(null)
+      smoothedBox = null; onSubjectUpdated(null, lighting)
     }
   }
 

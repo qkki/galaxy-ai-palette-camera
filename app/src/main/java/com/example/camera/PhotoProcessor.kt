@@ -30,11 +30,19 @@ import kotlinx.coroutines.withContext
 /**
  * High-speed GPU capture & MediaStore pipeline supporting up to 50MP (8400px):
  * - Zero-copy raw JPEG pass-through when neutral upright back-camera capture (~100x faster)
- * - Reusable thread-safe EGL shader setup for styled 24MP/50MP captures
+ * - Reusable EGL shader path for styled 24MP/50MP captures
+ * - Computes fast capture aesthetic score on thumbnail
  */
 object PhotoProcessor {
 
-  data class SavedPhotoItem(val uri: Uri, val thumbnail: Bitmap, val width: Int, val height: Int)
+  data class SavedPhotoItem(
+    val uri: Uri,
+    val thumbnail: Bitmap,
+    val width: Int,
+    val height: Int,
+    val aestheticScore: Int = 82,
+    val preset: FilterPreset = FilterPreset.NATURAL,
+  )
 
   suspend fun processAndSave(
     context: Context,
@@ -42,6 +50,7 @@ object PhotoProcessor {
     rotationDegrees: Int,
     isFrontCamera: Boolean,
     params: ToneStyleParams,
+    liveCompositionScore: Int? = null,
   ): SavedPhotoItem? =
     withContext(Dispatchers.IO) {
       val appCtx = context.applicationContext
@@ -59,7 +68,10 @@ object PhotoProcessor {
         while (max(w, h) / s > 240) s *= 2
         val thumb = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, BitmapFactory.Options().apply { inSampleSize = s })
         val uri = insertRawBytesToMediaStore(appCtx) { it.write(jpegBytes) }
-        if (uri != null && thumb != null) return@withContext SavedPhotoItem(uri, thumb, w, h)
+        if (uri != null && thumb != null) {
+          val score = AiRetouchEngine.scoreThumbnailAesthetics(thumb, liveCompositionScore)
+          return@withContext SavedPhotoItem(uri, thumb, w, h, score, params.preset)
+        }
         thumb?.recycle()
       }
 
@@ -70,10 +82,11 @@ object PhotoProcessor {
       val outW = graded.width
       val outH = graded.height
       val thumb = createThumbnail(graded)
+      val score = AiRetouchEngine.scoreThumbnailAesthetics(thumb, liveCompositionScore)
       val uri = insertRawBytesToMediaStore(appCtx) { graded.compress(Bitmap.CompressFormat.JPEG, 96, it) }
       if (!graded.isRecycled) graded.recycle()
 
-      if (uri != null) SavedPhotoItem(uri, thumb, outW, outH)
+      if (uri != null) SavedPhotoItem(uri, thumb, outW, outH, score, params.preset)
       else {
         if (!thumb.isRecycled) thumb.recycle()
         null
@@ -206,13 +219,17 @@ object PhotoProcessor {
     }
   }
 
-  private fun createThumbnail(source: Bitmap): Bitmap {
+  fun createThumbnail(source: Bitmap): Bitmap {
     val scale = 144f / minOf(source.width, source.height).coerceAtLeast(1)
     return Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true)
   }
 
-  private inline fun insertRawBytesToMediaStore(context: Context, writeBlock: (java.io.OutputStream) -> Unit): Uri? {
-    val fileName = "TONECAM_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.jpg"
+  inline fun insertRawBytesToMediaStore(
+    context: Context,
+    prefix: String = "TONECAM_",
+    writeBlock: (java.io.OutputStream) -> Unit,
+  ): Uri? {
+    val fileName = "$prefix${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.jpg"
     val values = ContentValues().apply {
       put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
       put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")

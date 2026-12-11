@@ -76,4 +76,56 @@
     <string name="cd_toggle_resolution">切换拍照分辨率</string>
     <string name="resolution_badge_format">%1$dMP</string>
     <string name="toast_resolution_switched">已切换出图规格：%1$dMP</string>
+
+    <string name="comp_scheme_auto">智能方案</string>
+    <string name="comp_scheme_thirds">三分构图</string>
+    <string name="comp_scheme_half_body">半身特写</string>
+    <string name="comp_scheme_env_wide">环境留白</string>
+    <string name="comp_scheme_center">居中对称</string>
+
+    <string name="comp_pose_title">姿势模板</string>
+    <string name="comp_pose_none">关闭</string>
+    <string name="comp_pose_solo_stand">单人站姿</string>
+    <string name="comp_pose_half_body">半身人像</string>
+    <string name="comp_pose_walk">漫步抓拍</string>
+    <string name="comp_pose_couple">情侣合影</string>
+    <string name="comp_pose_duo">闺蜜双人</string>
+    <string name="comp_pose_flip">镜像翻转</string>
+
+    <string name="cd_toggle_voice_coach">切换实时语音助手</string>
+    <string name="cd_toggle_pose_guide">切换半透明姿势模板</string>
+    <string name="comp_voice_on">语音助手已开启</string>
+    <string name="comp_voice_off">语音助手已静音</string>
+    <string name="comp_score_format">美学 %1$d</string>
+
+    <string name="voice_hold_steady">请握稳手机</string>
+    <string name="voice_level_horizon">稍微摆正水平</string>
+    <string name="voice_align_overhead">俯拍请对准中心</string>
+    <string name="voice_move_left">请向左微调手机</string>
+    <string name="voice_move_right">请向右微调手机</string>
+    <string name="voice_move_up">镜头稍微抬高一点</string>
+    <string name="voice_move_down">镜头稍微放低一点</string>
+    <string name="voice_move_closer">请稍微靠近一点</string>
+    <string name="voice_step_back">请稍微退后一步</string>
+    <string name="voice_ready">构图很棒，可以按下快门</string>
+
+    <string name="album_best_pick">最佳推荐</string>
+    <string name="album_low_score_tag">待筛选</string>
+    <string name="album_clean_wastes">清理废片 (%1$d)</string>
+    <string name="album_clean_confirm">清理 %1$d 张低分废片？</string>
+    <string name="album_clean_confirm_action">确认清理</string>
+    <string name="album_hold_compare">按住对比原图</string>
+    <string name="album_comparing_original">原图对比</string>
+    <string name="album_save_retouch">保存精修</string>
+    <string name="album_save_magnet">生成冰箱贴</string>
+    <string name="toast_retouch_saved">AI 精修图已保存到相册</string>
+    <string name="toast_magnet_saved">纪念冰箱贴已保存到相册</string>
+    <string name="toast_wastes_cleaned">已清理 %1$d 张低分照片</string>
+
+    <string name="retouch_original">原图</string>
+    <string name="retouch_portrait_glow">人像通透</string>
+    <string name="retouch_film_master">胶片质感</string>
+    <string name="retouch_scenic_vivid">通透风光</string>
+    <string name="retouch_night_clean">夜景提亮</string>
+    <string name="retouch_subject_focus">背景虚化</string>
 </resources>

@@ -76,4 +76,56 @@
     <string name="cd_toggle_resolution">Switch capture resolution</string>
     <string name="resolution_badge_format">%1$dMP</string>
     <string name="toast_resolution_switched">Resolution: %1$dMP</string>
+
+    <string name="comp_scheme_auto">Smart</string>
+    <string name="comp_scheme_thirds">Thirds</string>
+    <string name="comp_scheme_half_body">Half-Body</string>
+    <string name="comp_scheme_env_wide">Env Wide</string>
+    <string name="comp_scheme_center">Center</string>
+
+    <string name="comp_pose_title">Pose</string>
+    <string name="comp_pose_none">None</string>
+    <string name="comp_pose_solo_stand">Standing</string>
+    <string name="comp_pose_half_body">Portrait</string>
+    <string name="comp_pose_walk">Candid Walk</string>
+    <string name="comp_pose_couple">Couple</string>
+    <string name="comp_pose_duo">Besties Duo</string>
+    <string name="comp_pose_flip">Flip</string>
+
+    <string name="cd_toggle_voice_coach">Toggle real-time voice guidance</string>
+    <string name="cd_toggle_pose_guide">Toggle translucent pose template</string>
+    <string name="comp_voice_on">Voice Coach On</string>
+    <string name="comp_voice_off">Voice Muted</string>
+    <string name="comp_score_format">Score %1$d</string>
+
+    <string name="voice_hold_steady">Hold the phone steady</string>
+    <string name="voice_level_horizon">Level the horizon slightly</string>
+    <string name="voice_align_overhead">Center your overhead shot</string>
+    <string name="voice_move_left">Shift camera slightly left</string>
+    <string name="voice_move_right">Shift camera slightly right</string>
+    <string name="voice_move_up">Tilt camera slightly up</string>
+    <string name="voice_move_down">Tilt camera slightly down</string>
+    <string name="voice_move_closer">Move a little closer</string>
+    <string name="voice_step_back">Step back slightly</string>
+    <string name="voice_ready">Framing looks great, ready to shoot</string>
+
+    <string name="album_best_pick">Best Pick</string>
+    <string name="album_low_score_tag">Review</string>
+    <string name="album_clean_wastes">Clean Low (%1$d)</string>
+    <string name="album_clean_confirm">Remove %1$d low-score shots?</string>
+    <string name="album_clean_confirm_action">Clean Now</string>
+    <string name="album_hold_compare">Hold to compare original</string>
+    <string name="album_comparing_original">Original</string>
+    <string name="album_save_retouch">Save Retouch</string>
+    <string name="album_save_magnet">Magnet Card</string>
+    <string name="toast_retouch_saved">Retouched photo saved</string>
+    <string name="toast_magnet_saved">Photo magnet card saved</string>
+    <string name="toast_wastes_cleaned">Cleaned %1$d low-score shots</string>
+
+    <string name="retouch_original">Original</string>
+    <string name="retouch_portrait_glow">Portrait Glow</string>
+    <string name="retouch_film_master">Film Tone</string>
+    <string name="retouch_scenic_vivid">Scenic Vivid</string>
+    <string name="retouch_night_clean">Night Lift</string>
+    <string name="retouch_subject_focus">Bg Soften</string>
 </resources>

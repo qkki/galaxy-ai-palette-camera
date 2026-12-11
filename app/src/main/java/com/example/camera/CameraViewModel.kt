@@ -32,12 +32,19 @@ data class CameraUiState(
   val activeHeight: Int = 3000,
   val canToggle12MpAndMax: Boolean = false,
   val isCapturing: Boolean = false,
+  val isAlbumBusy: Boolean = false,
   val sessionPhotos: List<PhotoProcessor.SavedPhotoItem> = emptyList(),
   val isAlbumOpen: Boolean = false,
   val toastMessageRes: Int? = null,
 ) {
   val latestPhoto: PhotoProcessor.SavedPhotoItem? get() = sessionPhotos.lastOrNull()
   val activeMegapixels: Int get() = ((activeWidth.toLong() * activeHeight.toLong()) / 1_000_000.0).roundToInt().coerceAtLeast(1)
+  val bestScoreUri: Uri? get() = if (sessionPhotos.size >= 2) sessionPhotos.maxByOrNull { it.aestheticScore }?.uri else null
+  val lowScoreCount: Int get() = sessionPhotos.count { it.aestheticScore < LOW_SCORE_THRESHOLD }
+
+  companion object {
+    const val LOW_SCORE_THRESHOLD = 75
+  }
 }
 
 class CameraViewModel : ViewModel() {
@@ -107,11 +114,18 @@ class CameraViewModel : ViewModel() {
   fun toggleGrid() = _uiState.update { it.copy(showGrid = !it.showGrid) }
   fun setCapturing(capturing: Boolean) = _uiState.update { it.copy(isCapturing = capturing) }
 
-  fun onCapturedAutoSave(ctx: Context, bytes: ByteArray, rot: Int, isFront: Boolean, params: ToneStyleParams) {
+  fun onCapturedAutoSave(
+    ctx: Context,
+    bytes: ByteArray,
+    rot: Int,
+    isFront: Boolean,
+    params: ToneStyleParams,
+    liveCompositionScore: Int? = null,
+  ) {
     _uiState.update { it.copy(isCapturing = false) }
     val appCtx = ctx.applicationContext
     viewModelScope.launch {
-      val saved = runCatching { PhotoProcessor.processAndSave(appCtx, bytes, rot, isFront, params) }.getOrNull()
+      val saved = runCatching { PhotoProcessor.processAndSave(appCtx, bytes, rot, isFront, params, liveCompositionScore) }.getOrNull()
       _uiState.update { s ->
         if (saved != null) s.copy(sessionPhotos = (s.sessionPhotos + saved).takeLast(30), toastMessageRes = R.string.toast_photo_saved)
         else s.copy(toastMessageRes = R.string.error_save_failed)
@@ -155,6 +169,48 @@ class CameraViewModel : ViewModel() {
       _uiState.update { s ->
         val rem = s.sessionPhotos.filterNot { it.uri == uri }
         s.copy(sessionPhotos = rem, isAlbumOpen = rem.isNotEmpty())
+      }
+    }
+  }
+
+  fun cleanLowScorePhotos(context: Context) {
+    val targets = _uiState.value.sessionPhotos.filter { it.aestheticScore < CameraUiState.LOW_SCORE_THRESHOLD }
+    if (targets.isEmpty()) return
+    val targetUris = targets.map { it.uri }.toSet()
+    val appCtx = context.applicationContext
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        targets.forEach { item -> runCatching { appCtx.contentResolver.delete(item.uri, null, null) } }
+      }
+      _uiState.update { s ->
+        val rem = s.sessionPhotos.filterNot { it.uri in targetUris }
+        s.copy(sessionPhotos = rem, isAlbumOpen = rem.isNotEmpty(), toastMessageRes = R.string.toast_photo_saved)
+      }
+    }
+  }
+
+  fun saveRetouchedPhoto(context: Context, sourceUri: Uri, style: RetouchStyle, preset: FilterPreset) {
+    if (style == RetouchStyle.NONE || _uiState.value.isAlbumBusy) return
+    val appCtx = context.applicationContext
+    _uiState.update { it.copy(isAlbumBusy = true) }
+    viewModelScope.launch {
+      val saved = runCatching { AiRetouchEngine.saveRetouchedCopy(appCtx, sourceUri, style, preset) }.getOrNull()
+      _uiState.update { s ->
+        if (saved != null) s.copy(isAlbumBusy = false, sessionPhotos = (s.sessionPhotos + saved).takeLast(30), toastMessageRes = R.string.toast_retouch_saved)
+        else s.copy(isAlbumBusy = false, toastMessageRes = R.string.error_save_failed)
+      }
+    }
+  }
+
+  fun savePolaroidMagnet(context: Context, sourceUri: Uri, styleTitle: String, score: Int) {
+    if (_uiState.value.isAlbumBusy) return
+    val appCtx = context.applicationContext
+    _uiState.update { it.copy(isAlbumBusy = true) }
+    viewModelScope.launch {
+      val saved = runCatching { AiRetouchEngine.savePolaroidMagnetCard(appCtx, sourceUri, styleTitle, score) }.getOrNull()
+      _uiState.update { s ->
+        if (saved != null) s.copy(isAlbumBusy = false, sessionPhotos = (s.sessionPhotos + saved).takeLast(30), toastMessageRes = R.string.toast_magnet_saved)
+        else s.copy(isAlbumBusy = false, toastMessageRes = R.string.error_save_failed)
       }
     }
   }

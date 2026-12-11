@@ -98,6 +98,7 @@ import com.example.camera.CameraViewModel
 import com.example.camera.FilterPreset
 import com.example.camera.FocalLens
 import com.example.camera.ToneStyleParams
+import com.example.composition.CompositionControlStrip
 import com.example.composition.CompositionOverlay
 import com.example.composition.rememberCompositionAssistSession
 import com.example.ui.components.CameraPermissionGate
@@ -149,13 +150,24 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
       FullScreenCameraWorkspace(
         uiState = uiState,
         viewModel = viewModel,
-        onCaptured = { b, r, f, p -> viewModel.onCapturedAutoSave(context, b, r, f, p) },
+        onCaptured = { b, r, f, p, score -> viewModel.onCapturedAutoSave(context, b, r, f, p, score) },
         onOpenAlbum = { viewModel.openAlbum(context) { openSystemGallery(context, null) } },
       )
     }
 
     if (uiState.isAlbumOpen && uiState.sessionPhotos.isNotEmpty()) {
-      SessionAlbumOverlay(uiState.sessionPhotos, { openSystemGallery(context, it) }, { viewModel.deleteSessionPhoto(context, it) }, viewModel::closeAlbum)
+      SessionAlbumOverlay(
+        photos = uiState.sessionPhotos,
+        bestScoreUri = uiState.bestScoreUri,
+        lowScoreCount = uiState.lowScoreCount,
+        isBusy = uiState.isAlbumBusy,
+        onOpenInSystemGallery = { openSystemGallery(context, it) },
+        onDeletePhoto = { viewModel.deleteSessionPhoto(context, it) },
+        onCleanLowScore = { viewModel.cleanLowScorePhotos(context) },
+        onSaveRetouch = { uri, style, preset -> viewModel.saveRetouchedPhoto(context, uri, style, preset) },
+        onSavePolaroidMagnet = { uri, title, score -> viewModel.savePolaroidMagnet(context, uri, title, score) },
+        onClose = viewModel::closeAlbum,
+      )
     }
 
     AnimatedVisibility(
@@ -177,16 +189,17 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
 private fun FullScreenCameraWorkspace(
   uiState: CameraUiState,
   viewModel: CameraViewModel,
-  onCaptured: (ByteArray, Int, Boolean, ToneStyleParams) -> Unit,
+  onCaptured: (ByteArray, Int, Boolean, ToneStyleParams, Int?) -> Unit,
   onOpenAlbum: () -> Unit,
 ) {
   val haptic = LocalHapticFeedback.current
-  val (compController, setCompEnabled) = rememberCompositionAssistSession(
+  val compHandles = rememberCompositionAssistSession(
     isBackCamera = uiState.isBackCamera,
     currentZoomRatio = uiState.currentZoomRatio,
     maxZoomRatio = uiState.maxZoomRatio,
     onAutoPortraitZoom = viewModel::applyAutoPortraitZoom,
   )
+  val compController = compHandles.controller
   val compState = compController.uiState
 
   var captureTrigger by remember { mutableIntStateOf(0) }
@@ -211,7 +224,10 @@ private fun FullScreenCameraWorkspace(
       onManualZoomGesture = compController::notifyManualZoom,
       onSwipeFilter = viewModel::stepPreset,
       onCaptureStarted = { viewModel.setCapturing(true) },
-      onCapturedBytes = onCaptured,
+      onCapturedBytes = { b, r, f, p ->
+        val scoreSnap = if (compState.isEnabled) compState.aestheticScore else null
+        onCaptured(b, r, f, p, scoreSnap)
+      },
       onCaptureError = viewModel::onCaptureFailed,
       modifier = Modifier.fillMaxSize(),
     )
@@ -239,7 +255,7 @@ private fun FullScreenCameraWorkspace(
             Icon(if (uiState.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, stringResource(R.string.cd_toggle_grid), tint = if (uiState.showGrid) CameraAmber else CameraTextPrimary, modifier = Modifier.size(18.dp))
           }
           CompactCircleButton(
-            onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); setCompEnabled(!compState.isEnabled) },
+            onClick = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); compHandles.setAiEnabled(!compState.isEnabled) },
             isHighlighted = compState.isEnabled,
             testTag = "ai_composition_toggle_button",
           ) {
@@ -291,6 +307,18 @@ private fun FullScreenCameraWorkspace(
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
+        if (compState.isEnabled) {
+          CompositionControlStrip(
+            state = compState,
+            onSelectScheme = { scheme -> compController.notifyManualZoom(); compHandles.selectScheme(scheme) },
+            onTogglePoseSelector = compController::togglePoseSelector,
+            onSelectPose = compController::selectPose,
+            onTogglePoseMirror = compController::togglePoseMirror,
+            onToggleVoice = { compHandles.setVoiceEnabled(!compState.isVoiceEnabled) },
+            modifier = Modifier.padding(bottom = 8.dp),
+          )
+        }
+
         if (uiState.isBackCamera) {
           FocalLensBar(uiState.selectedLens, uiState.currentZoomRatio, uiState.minZoomRatio, uiState.maxZoomRatio) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
