@@ -1,0 +1,217 @@
+<resources>
+    <string name="app_name">影调相机</string>
+
+    <string name="style_panel_title">摄影风格</string>
+
+    <string name="filter_natural">自然原色</string>
+    <string name="filter_fuji_portrait">富士人像</string>
+    <string name="filter_leica_classic">莱卡经典</string>
+    <string name="filter_warm_bright">暖调提亮</string>
+    <string name="filter_cool_cinema">冷调电影</string>
+    <string name="filter_bw_classic">黑白经典</string>
+
+    <string name="category_natural">原色影调</string>
+    <string name="category_portrait">胶片人像</string>
+    <string name="category_classic">经典德味</string>
+    <string name="category_luminous">日系通透</string>
+    <string name="category_cinema">电影质感</string>
+    <string name="category_monochrome">黑白纪实</string>
+
+    <string name="label_color_axis">色彩</string>
+    <string name="label_tone_axis">色调</string>
+    <string name="label_intensity_axis">强度</string>
+    <string name="label_front_camera">前置 1x</string>
+
+    <string name="axis_cool">冷</string>
+    <string name="axis_warm">暖</string>
+    <string name="axis_bright">亮</string>
+    <string name="axis_contrast">暗</string>
+
+    <string name="action_reset">重置</string>
+    <string name="action_back_to_camera">返回相机</string>
+    <string name="action_delete_photo">删除照片</string>
+    <string name="action_open_system_gallery">在系统相册中打开</string>
+    <string name="action_grant_camera_permission">授予相机权限</string>
+    <string name="action_open_settings">打开系统设置</string>
+
+    <string name="badge_ae_af_lock">AE/AF 锁定</string>
+
+    <string name="toast_photo_saved">已保存到系统相册</string>
+    <string name="error_capture_failed">拍照失败，请重试</string>
+    <string name="error_save_failed">保存到相册失败</string>
+
+    <string name="permission_camera_title">需要相机权限</string>
+    <string name="permission_camera_rationale">影调相机仅申请相机权限用于实时取景与拍照，照片通过 Android 分区存储直接写入系统相册，无需额外存储权限。</string>
+
+    <string name="cd_tone_2d_pad">二维摄影风格调色控制板</string>
+    <string name="cd_flash_off">闪光灯关闭</string>
+    <string name="cd_flash_auto">闪光灯自动</string>
+    <string name="cd_flash_on">闪光灯开启</string>
+    <string name="cd_toggle_grid">切换九宫格参考线</string>
+    <string name="cd_toggle_ai_composition">切换 AI 构图辅助</string>
+    <string name="cd_switch_camera">切换前后摄像头</string>
+    <string name="cd_open_last_photo">查看本次拍摄照片</string>
+    <string name="cd_captured_photo_preview">拍摄结果预览</string>
+
+    <string name="comp_scene_general">主体</string>
+    <string name="comp_scene_portrait">人像</string>
+    <string name="comp_scene_pet">宠物</string>
+    <string name="comp_scene_architecture">建筑</string>
+    <string name="comp_scene_landscape">风景</string>
+    <string name="scene_macro_person">拍人</string>
+    <string name="scene_macro_object">拍物</string>
+    <string name="scene_macro_scenery">拍景</string>
+    <string name="scene_perceived_fmt">感知：%1$s · %2$s</string>
+    <string name="scene_perceived_with_plan_fmt">感知：%1$s · %2$s · %3$s</string>
+    <string name="scene_scanning_types">感知中 · 自动识别人 / 物 / 景</string>
+
+    <string name="comp_hint_hold_steady">请握稳手机</string>
+    <string name="comp_hint_level_horizon">微调水平</string>
+    <string name="comp_hint_align_overhead">俯拍对准中心</string>
+    <string name="comp_hint_move_left">向左微调</string>
+    <string name="comp_hint_move_right">向右微调</string>
+    <string name="comp_hint_move_up">向上微调</string>
+    <string name="comp_hint_move_down">向下微调</string>
+    <string name="comp_hint_move_closer">靠近一点</string>
+    <string name="comp_hint_step_back">退后一点</string>
+    <string name="comp_hint_portrait_ready">人像模式 · 构图到位</string>
+    <string name="comp_hint_portrait_zooming">人像模式 · 自动变焦中</string>
+    <string name="comp_hint_pet_ready">萌宠构图到位</string>
+    <string name="comp_hint_arch_ready">建筑线条对齐</string>
+    <string name="comp_hint_good">构图到位</string>
+
+    <string name="cd_toggle_resolution">切换拍照分辨率</string>
+    <string name="resolution_badge_format">%1$dMP</string>
+    <string name="resolution_sr_badge_format">%1$dMP 超分</string>
+    <string name="toast_resolution_switched">已切换出图规格：%1$dMP</string>
+    <string name="toast_super_res_saved">超分辨率照片已保存到相册</string>
+    <string name="toast_hal_12mp_cap">系统底层未对第三方开放 50/200MP 接口，已锁定物理最高 12MP</string>
+    <string name="comp_status_acquiring">感知场景中…</string>
+    <string name="comp_status_lens_switching">镜头切换稳定中…</string>
+    <string name="comp_status_locked_fmt">已锁定 · %1$s</string>
+
+    <string name="comp_scheme_auto">智能方案</string>
+    <string name="comp_scheme_thirds">三分构图</string>
+    <string name="comp_scheme_half_body">半身特写</string>
+    <string name="comp_scheme_env_wide">环境留白</string>
+    <string name="comp_scheme_center">居中对称</string>
+
+    <string name="cd_toggle_voice_coach">切换实时语音助手</string>
+    <string name="comp_voice_on">语音助手已开启</string>
+    <string name="comp_voice_off">语音助手已静音</string>
+    <string name="comp_score_format">美学 %1$d</string>
+
+    <string name="ratio_badge_3_4">3:4</string>
+    <string name="ar_auto_lens">自动切焦</string>
+    <string name="ar_best_take">自然抓拍</string>
+    <string name="ar_voice_chip">语音</string>
+
+    <string name="sem_diag_clear">环境通透</string>
+    <string name="sem_diag_head_pole">头顶干扰 · 侧移避让</string>
+    <string name="sem_diag_crowded_bg">背景杂乱 · 推荐 3x</string>
+    <string name="sem_diag_backlit">逆光人脸偏暗</string>
+    <string name="sem_diag_edge_stretch">边缘畸变 · 切长焦</string>
+    <string name="sem_diag_scenic_wide">开阔视野 · 低机位留白</string>
+    <string name="sem_diag_tabletop">静物桌面 · 长焦特写</string>
+    <string name="sem_vlm_tag">端侧 VLM</string>
+
+    <string name="dir_chin_right">下巴往右转 10°，视线看向镜头左侧</string>
+    <string name="dir_chin_left">下巴往左转 10°，双肩放松</string>
+    <string name="dir_smile_natural">表情放松微笑，自然瞬间将自动抓拍</string>
+    <string name="dir_tilt_soften">头部轻微歪一点，姿态更松弛</string>
+    <string name="dir_best_take_locked">神态与机位锁定 · 自动抓拍!</string>
+
+    <string name="comp_hint_ar_align">移动手机将中心点套入目标圆环</string>
+    <string name="comp_hint_ar_locked">已对准黄金机位</string>
+    <string name="comp_hint_lower_angle">机位降低约 20cm 仰拍</string>
+    <string name="comp_hint_raise_angle">稍微抬高手机机位</string>
+    <string name="comp_hint_clear_left">向左走半步避开背后杂物</string>
+    <string name="comp_hint_clear_right">向右走半步避开背后杂物</string>
+    <string name="comp_hint_tele_switch">正在切换 3x 长焦虚化杂乱背景</string>
+    <string name="voice_ar_locked">黄金机位已锁定</string>
+
+    <string name="voice_hold_steady">请握稳手机</string>
+    <string name="voice_level_horizon">稍微摆正水平</string>
+    <string name="voice_align_overhead">俯拍请对准中心</string>
+    <string name="voice_move_left">请向左微调手机</string>
+    <string name="voice_move_right">请向右微调手机</string>
+    <string name="voice_move_up">镜头稍微抬高一点</string>
+    <string name="voice_move_down">镜头稍微放低一点</string>
+    <string name="voice_move_closer">请稍微靠近一点</string>
+    <string name="voice_step_back">请稍微退后一步</string>
+    <string name="voice_ready">构图很棒，可以按下快门</string>
+
+    <string name="album_best_pick">最佳推荐</string>
+    <string name="album_low_score_tag">待筛选</string>
+    <string name="album_clean_wastes">清理废片 (%1$d)</string>
+    <string name="album_clean_confirm">清理 %1$d 张低分废片？</string>
+    <string name="album_clean_confirm_action">确认清理</string>
+    <string name="album_hold_compare">按住对比原图</string>
+    <string name="album_comparing_original">原图对比</string>
+    <string name="album_save_retouch">保存精修</string>
+    <string name="album_save_magnet">生成相框</string>
+    <string name="toast_retouch_saved">AI 精修图已保存到相册</string>
+    <string name="toast_magnet_saved">相框照片已保存到相册</string>
+    <string name="toast_wastes_cleaned">已清理 %1$d 张低分照片</string>
+
+    <string name="stage_locking">正在锁定拍摄对象</string>
+    <string name="stage_distance">距离</string>
+    <string name="stage_height">高度</string>
+    <string name="stage_angle">角度</string>
+    <string name="stage_pose">姿势</string>
+
+    <string name="dist_checking">正在比对距离</string>
+    <string name="dist_approx_m">约 %.1f 米</string>
+    <string name="dist_near">近</string>
+    <string name="dist_far">远</string>
+    <string name="dist_ok">距离合适</string>
+    <string name="dist_use_current">就这样拍</string>
+
+    <string name="height_checking">正在比对高度</string>
+    <string name="height_move_down">手机往下移</string>
+    <string name="height_move_up">手机往上移</string>
+    <string name="height_move_down_cm">手机往下移 · 约 %d cm</string>
+    <string name="height_move_up_cm">手机往上移 · 约 %d cm</string>
+    <string name="height_cue_low_angle">低机位微仰拍</string>
+    <string name="height_cue_waist">到 TA 腰部的高度</string>
+    <string name="height_cue_chest">到 TA 胸口的高度</string>
+    <string name="height_cue_eye">保持与视线平齐</string>
+    <string name="height_cue_level">与主体保持平视高度</string>
+    <string name="height_ok">高度合适</string>
+    <string name="height_sensor_ok_fmt">垂直高度合适（%1$s）</string>
+    <string name="height_sensor_lower_fmt">高度偏高 · 往下移约 %d cm</string>
+    <string name="height_sensor_raise_fmt">高度偏低 · 往上移约 %d cm</string>
+
+    <string name="angle_align_circles">移动手机，让两个圆重合</string>
+    <string name="pose_ready_title">可以拍了</string>
+    <string name="pose_ready_sub">点击姿势参考，看更多姿势推荐</string>
+    <string name="pose_capturing_soon">即将自动拍摄</string>
+
+    <string name="hud_recompose">重新构图</string>
+    <string name="hud_continue_comp">继续构图</string>
+    <string name="hud_pose_tips">姿势参考</string>
+    <string name="hud_exit_ai">退出 AI 引导</string>
+    <string name="hud_style">风格</string>
+    <string name="plan_card_fmt">方案 %1$d</string>
+    <string name="shutter_dock_hint">拖动可悬浮快门 · 双击归位</string>
+
+    <string name="pose_tip_1">微侧身站立，视线自然看向镜头一侧</string>
+    <string name="pose_tip_2">手提包袋或轻抚衣领，下巴微收更显轮廓</string>
+    <string name="pose_tip_3">自然迈步回眸一笑，抓拍动态瞬间</string>
+    <string name="pose_tip_4">半身微靠栏杆/景物，肩膀放松错落构图</string>
+
+    <string name="retouch_original">原图</string>
+    <string name="retouch_portrait_glow">人像通透</string>
+    <string name="retouch_film_master">胶片质感</string>
+    <string name="retouch_scenic_vivid">通透风光</string>
+    <string name="retouch_night_clean">夜景提亮</string>
+    <string name="retouch_subject_focus">背景虚化</string>
+
+    <string name="zoom_preview_switch_fmt">正在框选 %.1fx 构图范围</string>
+    <string name="zoom_preview_pull_out_fmt">焦距过近 · 正在拉远至 %.1fx</string>
+    <string name="zoom_preview_locked_tip">准心已锁定，即将切换焦段</string>
+    <string name="flash_auto_on_prefix">逆光已开闪光灯</string>
+    <string name="flash_dist_too_close">距离过近，请退后至 0.8–2.5 米</string>
+    <string name="flash_dist_too_far">超出闪光范围，请靠近至 0.8–2.5 米</string>
+    <string name="flash_dist_ok">处于闪光有效距离 (0.8–2.5 米)</string>
+</resources>

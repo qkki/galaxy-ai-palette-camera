@@ -1,0 +1,6 @@
+{
+  "name": "ToneCam",
+  "description": "Pro photographic styles camera with real-time OpenGL ES 2D tone & color grading, multi-focal zoom, and MediaStore capture.",
+  "requestFramePermissions": ["CAMERA"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

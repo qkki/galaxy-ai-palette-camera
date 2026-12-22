@@ -1,0 +1,217 @@
+<resources>
+    <string name="app_name">ToneCam</string>
+
+    <string name="style_panel_title">Photographic Style</string>
+
+    <string name="filter_natural">Natural</string>
+    <string name="filter_fuji_portrait">Fuji Portrait</string>
+    <string name="filter_leica_classic">Leica Classic</string>
+    <string name="filter_warm_bright">Warm Glow</string>
+    <string name="filter_cool_cinema">Cool Cinema</string>
+    <string name="filter_bw_classic">Classic B&amp;W</string>
+
+    <string name="category_natural">Natural Tone</string>
+    <string name="category_portrait">Portrait Film</string>
+    <string name="category_classic">Classic Leica</string>
+    <string name="category_luminous">Bright &amp; Airy</string>
+    <string name="category_cinema">Cinema Look</string>
+    <string name="category_monochrome">Monochrome</string>
+
+    <string name="label_color_axis">Color</string>
+    <string name="label_tone_axis">Tone</string>
+    <string name="label_intensity_axis">Intensity</string>
+    <string name="label_front_camera">Front 1x</string>
+
+    <string name="axis_cool">Cool</string>
+    <string name="axis_warm">Warm</string>
+    <string name="axis_bright">Bright</string>
+    <string name="axis_contrast">Contrast</string>
+
+    <string name="action_reset">Reset</string>
+    <string name="action_back_to_camera">Camera</string>
+    <string name="action_delete_photo">Delete photo</string>
+    <string name="action_open_system_gallery">Open in Gallery</string>
+    <string name="action_grant_camera_permission">Allow Camera Access</string>
+    <string name="action_open_settings">Open Settings</string>
+
+    <string name="badge_ae_af_lock">AE/AF Lock</string>
+
+    <string name="toast_photo_saved">Saved to system gallery</string>
+    <string name="error_capture_failed">Capture failed, please try again</string>
+    <string name="error_save_failed">Could not save photo to gallery</string>
+
+    <string name="permission_camera_title">Camera Access Needed</string>
+    <string name="permission_camera_rationale">ToneCam only requests camera permission to show the live viewfinder and capture photos. Photos are saved directly via Android MediaStore without storage permissions.</string>
+
+    <string name="cd_tone_2d_pad">2D photographic style control pad</string>
+    <string name="cd_flash_off">Flash off</string>
+    <string name="cd_flash_auto">Flash auto</string>
+    <string name="cd_flash_on">Flash on</string>
+    <string name="cd_toggle_grid">Toggle composition grid</string>
+    <string name="cd_toggle_ai_composition">Toggle AI composition assist</string>
+    <string name="cd_switch_camera">Switch front or rear camera</string>
+    <string name="cd_open_last_photo">View captured photos</string>
+    <string name="cd_captured_photo_preview">Captured photo preview</string>
+
+    <string name="comp_scene_general">Subject</string>
+    <string name="comp_scene_portrait">Portrait</string>
+    <string name="comp_scene_pet">Pet</string>
+    <string name="comp_scene_architecture">Architecture</string>
+    <string name="comp_scene_landscape">Landscape</string>
+    <string name="scene_macro_person">Person</string>
+    <string name="scene_macro_object">Object</string>
+    <string name="scene_macro_scenery">Scenery</string>
+    <string name="scene_perceived_fmt">Auto: %1$s · %2$s</string>
+    <string name="scene_perceived_with_plan_fmt">Auto: %1$s · %2$s · %3$s</string>
+    <string name="scene_scanning_types">Detecting Person / Object / Scenery…</string>
+
+    <string name="comp_hint_hold_steady">Hold steady</string>
+    <string name="comp_hint_level_horizon">Level horizon</string>
+    <string name="comp_hint_align_overhead">Align center</string>
+    <string name="comp_hint_move_left">Shift left</string>
+    <string name="comp_hint_move_right">Shift right</string>
+    <string name="comp_hint_move_up">Tilt up</string>
+    <string name="comp_hint_move_down">Tilt down</string>
+    <string name="comp_hint_move_closer">Move closer</string>
+    <string name="comp_hint_step_back">Step back</string>
+    <string name="comp_hint_portrait_ready">Portrait aligned</string>
+    <string name="comp_hint_portrait_zooming">Portrait · Auto framing</string>
+    <string name="comp_hint_pet_ready">Pet in frame</string>
+    <string name="comp_hint_arch_ready">Lines aligned</string>
+    <string name="comp_hint_good">Framing ready</string>
+
+    <string name="cd_toggle_resolution">Switch capture resolution</string>
+    <string name="resolution_badge_format">%1$dMP</string>
+    <string name="resolution_sr_badge_format">%1$dMP SR</string>
+    <string name="toast_resolution_switched">Resolution: %1$dMP</string>
+    <string name="toast_super_res_saved">Super-Res photo saved to gallery</string>
+    <string name="toast_hal_12mp_cap">OEM Camera2 HAL caps 3rd-party apps at 12MP (50/200MP restricted to stock camera)</string>
+    <string name="comp_status_acquiring">Scanning scene…</string>
+    <string name="comp_status_lens_switching">Stabilizing lens…</string>
+    <string name="comp_status_locked_fmt">Locked · %1$s</string>
+
+    <string name="comp_scheme_auto">Smart</string>
+    <string name="comp_scheme_thirds">Thirds</string>
+    <string name="comp_scheme_half_body">Half-Body</string>
+    <string name="comp_scheme_env_wide">Env Wide</string>
+    <string name="comp_scheme_center">Center</string>
+
+    <string name="cd_toggle_voice_coach">Toggle real-time voice guidance</string>
+    <string name="comp_voice_on">Voice Coach On</string>
+    <string name="comp_voice_off">Voice Muted</string>
+    <string name="comp_score_format">Score %1$d</string>
+
+    <string name="ratio_badge_3_4">3:4</string>
+    <string name="ar_auto_lens">Auto Lens</string>
+    <string name="ar_best_take">Auto Take</string>
+    <string name="ar_voice_chip">Voice</string>
+
+    <string name="sem_diag_clear">Balanced Frame</string>
+    <string name="sem_diag_head_pole">Head Clutter · Step Side</string>
+    <string name="sem_diag_crowded_bg">Busy Bg · 3x Tele Clear</string>
+    <string name="sem_diag_backlit">Backlit · Adjust Angle</string>
+    <string name="sem_diag_edge_stretch">Wide Edge · Zoom 3x</string>
+    <string name="sem_diag_scenic_wide">Open Vista · Low Wide</string>
+    <string name="sem_diag_tabletop">Still Life · Close Crop</string>
+    <string name="sem_vlm_tag">Nano VLM</string>
+
+    <string name="dir_chin_right">Turn chin 10° right, look left of lens</string>
+    <string name="dir_chin_left">Turn chin 10° left, relax shoulders</string>
+    <string name="dir_smile_natural">Relax smile · capturing natural peak</string>
+    <string name="dir_tilt_soften">Tilt head gently to avoid stiffness</string>
+    <string name="dir_best_take_locked">Target locked · Best Take!</string>
+
+    <string name="comp_hint_ar_align">Move phone to center the target ring</string>
+    <string name="comp_hint_ar_locked">Locked on target · Hold steady</string>
+    <string name="comp_hint_lower_angle">Lower camera ~20cm for clean angle</string>
+    <string name="comp_hint_raise_angle">Raise camera slightly</string>
+    <string name="comp_hint_clear_left">Step half-step left to avoid bg clutter</string>
+    <string name="comp_hint_clear_right">Step half-step right to avoid bg clutter</string>
+    <string name="comp_hint_tele_switch">Switching 3x tele to clean background</string>
+    <string name="voice_ar_locked">Target locked, hold steady</string>
+
+    <string name="voice_hold_steady">Hold the phone steady</string>
+    <string name="voice_level_horizon">Level the horizon slightly</string>
+    <string name="voice_align_overhead">Center your overhead shot</string>
+    <string name="voice_move_left">Shift camera slightly left</string>
+    <string name="voice_move_right">Shift camera slightly right</string>
+    <string name="voice_move_up">Tilt camera slightly up</string>
+    <string name="voice_move_down">Tilt camera slightly down</string>
+    <string name="voice_move_closer">Move a little closer</string>
+    <string name="voice_step_back">Step back slightly</string>
+    <string name="voice_ready">Framing looks great, ready to shoot</string>
+
+    <string name="album_best_pick">Best Pick</string>
+    <string name="album_low_score_tag">Review</string>
+    <string name="album_clean_wastes">Clean Low (%1$d)</string>
+    <string name="album_clean_confirm">Remove %1$d low-score shots?</string>
+    <string name="album_clean_confirm_action">Clean Now</string>
+    <string name="album_hold_compare">Hold to compare original</string>
+    <string name="album_comparing_original">Original</string>
+    <string name="album_save_retouch">Save Retouch</string>
+    <string name="album_save_magnet">Photo Frame</string>
+    <string name="toast_retouch_saved">Retouched photo saved</string>
+    <string name="toast_magnet_saved">Framed photo saved</string>
+    <string name="toast_wastes_cleaned">Cleaned %1$d low-score shots</string>
+
+    <string name="stage_locking">Locking subject…</string>
+    <string name="stage_distance">Distance</string>
+    <string name="stage_height">Height</string>
+    <string name="stage_angle">Angle</string>
+    <string name="stage_pose">Pose</string>
+
+    <string name="dist_checking">Checking distance</string>
+    <string name="dist_approx_m">About %.1f m</string>
+    <string name="dist_near">Near</string>
+    <string name="dist_far">Far</string>
+    <string name="dist_ok">Distance ideal</string>
+    <string name="dist_use_current">Shoot here</string>
+
+    <string name="height_checking">Checking height</string>
+    <string name="height_move_down">Lower camera</string>
+    <string name="height_move_up">Raise camera</string>
+    <string name="height_move_down_cm">Lower phone ~%d cm</string>
+    <string name="height_move_up_cm">Raise phone ~%d cm</string>
+    <string name="height_cue_low_angle">Lower ~20cm upward angle</string>
+    <string name="height_cue_waist">To subject waist height</string>
+    <string name="height_cue_chest">To subject chest height</string>
+    <string name="height_cue_eye">To eye level</string>
+    <string name="height_cue_level">Keep level with subject</string>
+    <string name="height_ok">Height ideal</string>
+    <string name="height_sensor_ok_fmt">Vertical height good (%1$s)</string>
+    <string name="height_sensor_lower_fmt">Height high · Lower ~%d cm</string>
+    <string name="height_sensor_raise_fmt">Height low · Raise ~%d cm</string>
+
+    <string name="angle_align_circles">Move phone to overlap both rings</string>
+    <string name="pose_ready_title">Ready to shoot</string>
+    <string name="pose_ready_sub">Tap Pose Tips for pose suggestions</string>
+    <string name="pose_capturing_soon">Auto-capturing soon…</string>
+
+    <string name="hud_recompose">Recompose</string>
+    <string name="hud_continue_comp">Continue</string>
+    <string name="hud_pose_tips">Pose Tips</string>
+    <string name="hud_exit_ai">Exit AI</string>
+    <string name="hud_style">Style</string>
+    <string name="plan_card_fmt">Plan %1$d</string>
+    <string name="shutter_dock_hint">Drag shutter · Tap dock to reset</string>
+
+    <string name="pose_tip_1">Relaxed 3/4 turn, gaze slightly past lens</string>
+    <string name="pose_tip_2">Chin down slightly, hold bag or collar naturally</string>
+    <string name="pose_tip_3">Candid stride looking back over shoulder</string>
+    <string name="pose_tip_4">Half-body profile leaning gently near props</string>
+
+    <string name="retouch_original">Original</string>
+    <string name="retouch_portrait_glow">Portrait Glow</string>
+    <string name="retouch_film_master">Film Tone</string>
+    <string name="retouch_scenic_vivid">Scenic Vivid</string>
+    <string name="retouch_night_clean">Night Lift</string>
+    <string name="retouch_subject_focus">Bg Soften</string>
+
+    <string name="zoom_preview_switch_fmt">Framing %.1fx crop…</string>
+    <string name="zoom_preview_pull_out_fmt">Too close · Pulling back to %.1fx</string>
+    <string name="zoom_preview_locked_tip">Reticle locked · Switching lens</string>
+    <string name="flash_auto_on_prefix">Backlit · Flash On</string>
+    <string name="flash_dist_too_close">Too close · Step back to 0.8–2.5m</string>
+    <string name="flash_dist_too_far">Too far · Move closer to 0.8–2.5m</string>
+    <string name="flash_dist_ok">Within flash range (0.8–2.5m)</string>
+</resources>
